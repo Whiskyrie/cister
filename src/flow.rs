@@ -9,6 +9,9 @@ pub struct StageDef {
     pub instructions: &'static str,
 }
 
+/// Skill text installed into each coding agent.
+pub const SKILL: &str = include_str!("../flow/skill.md");
+
 pub static STAGES: [StageDef; 6] = [
     StageDef {
         stage: Stage::Explore,

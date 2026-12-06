@@ -17,7 +17,11 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Create the cister/ folder in the current directory
-    Init,
+    Init {
+        /// Also install the skill into these coding agents (claude, hermes)
+        #[arg(long, value_delimiter = ',')]
+        harness: Vec<String>,
+    },
     /// Start a new change
     New {
         /// Change name (lowercase letters, digits and '-')
@@ -59,10 +63,21 @@ fn project_root() -> Result<PathBuf, String> {
 
 fn run(cli: Cli) -> Result<u8, String> {
     match cli.command {
-        Command::Init => {
+        Command::Init { harness } => {
+            let harnesses = harness
+                .iter()
+                .map(|h| h.parse::<cister::harness::Harness>())
+                .collect::<Result<Vec<_>, String>>()?;
             let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
             cister::change::init(&cwd).map_err(|e| e.to_string())?;
             println!("initialized {}/", cister::root::DIR);
+            for (h, name) in harnesses.iter().zip(&harness) {
+                let notes = cister::harness::install(&cwd, *h).map_err(|e| e.to_string())?;
+                println!("installed {name} skill at {}", h.skill_path());
+                for note in notes {
+                    println!("{note}");
+                }
+            }
         }
         Command::New { name } => {
             let root = project_root()?;

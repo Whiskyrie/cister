@@ -141,3 +141,15 @@ fn guard_with_empty_stdin_exits_0_silently() {
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     assert!(out.stderr.is_empty() && out.stdout.is_empty());
 }
+
+#[test]
+fn init_with_unknown_harness_exits_1_and_creates_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let out = cister(tmp.path(), &["init", "--harness", "claude,bogus"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("unknown harness \"bogus\""), "{err}");
+    assert!(err.contains("claude, hermes"), "{err}");
+    assert!(!tmp.path().join("cister").exists());
+    assert!(!tmp.path().join(".claude").exists());
+}

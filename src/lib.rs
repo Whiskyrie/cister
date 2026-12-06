@@ -6,6 +6,7 @@ pub mod artifact;
 pub mod change;
 pub mod flow;
 pub mod guard;
+pub mod harness;
 pub mod next;
 pub mod root;
 pub mod stage;
