@@ -38,6 +38,8 @@ enum Command {
         /// Change name (optional when only one change is open)
         name: Option<String>,
     },
+    /// Check every change for skipped gates (for CI)
+    Validate,
     /// Run the test command and record the result in verify.md
     Verify {
         /// Change name (optional when only one change is open)
@@ -99,6 +101,18 @@ fn run(cli: Cli) -> Result<u8, String> {
             let dest = cister::archive::archive(&root, &name, now).map_err(|e| e.to_string())?;
             let shown = dest.strip_prefix(&root).unwrap_or(&dest);
             println!("archived {name} to {}", shown.display());
+        }
+        Command::Validate => {
+            let root = project_root()?;
+            let problems = cister::validate::validate(&root).map_err(|e| e.to_string())?;
+            if problems.is_empty() {
+                println!("ok");
+            } else {
+                for p in &problems {
+                    eprintln!("{p}");
+                }
+                return Ok(1);
+            }
         }
         Command::Verify { name, command } => {
             let root = project_root()?;
