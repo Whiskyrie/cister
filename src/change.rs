@@ -9,7 +9,8 @@ fn changes_dir(root: &Path) -> PathBuf {
     root.join(DIR).join("changes")
 }
 
-fn valid_name(name: &str) -> bool {
+/// Change names: lowercase letters, digits and `-`, starting with a letter or digit, not `archive`.
+pub fn valid_name(name: &str) -> bool {
     let mut chars = name.chars();
     match chars.next() {
         Some(c) if c.is_ascii_lowercase() || c.is_ascii_digit() => {}

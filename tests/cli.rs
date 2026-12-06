@@ -396,3 +396,44 @@ fn help_lists_commands_without_guard() {
     }
     assert!(!help.contains("  guard "), "{help}");
 }
+
+fn cister_no_tty(dir: &std::path::Path, args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_cister"))
+        .args(args)
+        .current_dir(dir)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn spec_wizard_needs_a_terminal() {
+    let tmp = tempfile::tempdir().unwrap();
+    let change = init_with_change(tmp.path());
+    let out = cister_no_tty(tmp.path(), &["spec"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr)
+        .contains("error: spec is interactive and needs a terminal; write the file directly"));
+    assert!(!change.join("spec.md").exists());
+}
+
+#[test]
+fn brief_wizard_needs_a_terminal() {
+    let tmp = tempfile::tempdir().unwrap();
+    let change = init_with_change(tmp.path());
+    let out = cister_no_tty(tmp.path(), &["brief"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr)
+        .contains("error: brief is interactive and needs a terminal; write the file directly"));
+    assert!(!change.join("brief.md").exists());
+}
+
+#[test]
+fn new_without_name_and_terminal_exits_1() {
+    let tmp = tempfile::tempdir().unwrap();
+    assert!(cister(tmp.path(), &["init"]).status.success());
+    let out = cister_no_tty(tmp.path(), &["new"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr)
+        .contains("error: a change name is required (cister new <name>)"));
+}

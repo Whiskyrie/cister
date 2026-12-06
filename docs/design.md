@@ -97,9 +97,11 @@ cister/
 | Command | What it does | Exit code |
 |---------|--------------|-----------|
 | `cister init --harness claude,hermes` | creates `cister/` and writes each harness's files; idempotent, so it also serves as the update | 0 |
-| `cister new <name>` | creates `changes/<name>/` | 0 |
+| `cister new [name]` | creates `changes/<name>/`; in a terminal, asks for the name when omitted | 0 |
+| `cister brief [name]` | writes `brief.md` by asking What, Why and Approach (terminal only) | 0, or 1 without a terminal |
+| `cister spec [name]` | writes `spec.md` by asking requirements and scenarios; append, start over or cancel if it exists (terminal only) | 0, or 1 without a terminal |
 | `cister next [name]` | shows the stage, what is missing, what blocks it and the stage's instructions | 0 |
-| `cister approve [name]` | approves the current stage's artifact (`brief.md` and `spec.md` only) | 0, or 1 if refused |
+| `cister approve [name]` | approves the current stage's artifact (`brief.md` and `spec.md` only); in a terminal with several open changes, lists those waiting, shows the file and asks to confirm | 0, or 1 if refused |
 | `cister verify [name] [-- <command>]` | runs the test command and records its output and exit code in `verify.md`; with no command, runs `test_command` from `cister/config.toml` | the command's |
 | `cister archive [name]` | moves the change to `archive/` and copies `spec.md` to `specs/<name>.md` | 0, or 1 if the stage is not 6 |
 | `cister validate` | checks open and archived changes (see "What `cister validate` fails") | 0 clean, 1 with problems |
@@ -195,6 +197,15 @@ not go red during normal work.
 `cister verify` with no command runs it; an explicit `-- <command>` wins. With
 no command and no `test_command`, `verify` exits 1 and writes nothing.
 
+## Interactive prompts
+
+`cister brief`, `cister spec`, the name prompt in `cister new` and the picker
+in `cister approve` use the `inquire` crate (the sixth dependency) and run
+only in a terminal. Without one, the wizards exit 1 and write nothing, and
+`new` and `approve` keep their non-interactive behaviour, so agents are not
+affected. The prompts only collect answers; the text written to disk comes
+from library functions in `wizard.rs`, which the tests call directly.
+
 ## Harness adapters
 
 Each adapter declares three things: where the skill is written, which extra
@@ -263,8 +274,9 @@ These were decided while building; the code is now the reference for them.
   `verify.md`.
 - The format of the embedded data that describes the stages. It must allow
   becoming an editable file later without rewriting the engine.
-- Dependencies. Expected: `clap`, `serde` with `toml`, `serde_json`, and a
-  hash crate. Nothing else without a reason.
+- Dependencies. Expected: `clap`, `serde` with `toml`, `serde_json`, a
+  hash crate, and `inquire` for the terminal prompts. Nothing else without a
+  reason.
 - The instruction text of each stage.
 
 ## How to know it works

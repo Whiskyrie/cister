@@ -1,3 +1,5 @@
+mod prompt;
+
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -21,10 +23,20 @@ enum Command {
         #[arg(long, value_delimiter = ',')]
         harness: Vec<String>,
     },
-    /// Start a new change
+    /// Start a new change (asks for the name in a terminal when omitted)
     New {
         /// Change name (lowercase letters, digits and '-')
-        name: String,
+        name: Option<String>,
+    },
+    /// Write brief.md by answering questions (terminal only)
+    Brief {
+        /// Change name (optional when only one change is open)
+        name: Option<String>,
+    },
+    /// Write spec.md by answering questions (terminal only)
+    Spec {
+        /// Change name (optional when only one change is open)
+        name: Option<String>,
     },
     /// Show the stage of a change and what to do now
     Next {
@@ -63,6 +75,16 @@ fn project_root() -> Result<PathBuf, String> {
     cister::root::find_root(&cwd).ok_or_else(|| "not a cister project (run `cister init`)".into())
 }
 
+/// The change folder a wizard writes to; wizards refuse to run without a terminal.
+fn wizard_change_dir(command: &str, name: Option<String>) -> Result<PathBuf, String> {
+    if !prompt::is_terminal() {
+        return Err(prompt::needs_terminal(command));
+    }
+    let root = project_root()?;
+    let name = cister::change::resolve(&root, name.as_deref()).map_err(|e| e.to_string())?;
+    Ok(root.join(cister::root::DIR).join("changes").join(name))
+}
+
 fn run(cli: Cli) -> Result<u8, String> {
     match cli.command {
         Command::Init { harness } => {
@@ -83,6 +105,11 @@ fn run(cli: Cli) -> Result<u8, String> {
         }
         Command::New { name } => {
             let root = project_root()?;
+            let name = match name {
+                Some(n) => n,
+                None if prompt::is_terminal() => prompt::ask_name()?,
+                None => return Err("a change name is required (cister new <name>)".into()),
+            };
             let dir = cister::change::new_change(&root, &name).map_err(|e| e.to_string())?;
             println!("created {}", dir.display());
         }
@@ -111,10 +138,31 @@ fn run(cli: Cli) -> Result<u8, String> {
             let status = cister::stage::status(&dir).map_err(|e| e.to_string())?;
             print!("{}", cister::next::render(&name, &status));
         }
+        Command::Brief { name } => {
+            let dir = wizard_change_dir("brief", name)?;
+            prompt::brief_wizard(&dir)?;
+        }
+        Command::Spec { name } => {
+            let dir = wizard_change_dir("spec", name)?;
+            prompt::spec_wizard(&dir)?;
+        }
         Command::Approve { name } => {
             let root = project_root()?;
-            let name =
-                cister::change::resolve(&root, name.as_deref()).map_err(|e| e.to_string())?;
+            let several = cister::change::open_changes(&root)
+                .map_err(|e| e.to_string())?
+                .len()
+                > 1;
+            let name = if name.is_none() && several && prompt::is_terminal() {
+                match prompt::pick_for_approval(&root)? {
+                    Some(n) => n,
+                    None => {
+                        println!("nothing approved");
+                        return Ok(0);
+                    }
+                }
+            } else {
+                cister::change::resolve(&root, name.as_deref()).map_err(|e| e.to_string())?
+            };
             let dir = root.join(cister::root::DIR).join("changes").join(&name);
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

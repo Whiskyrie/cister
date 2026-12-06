@@ -15,6 +15,7 @@ pub mod stage;
 pub mod state;
 pub mod validate;
 pub mod verify;
+pub mod wizard;
 
 use std::fmt;
 use std::path::Path;

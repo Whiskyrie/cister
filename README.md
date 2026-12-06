@@ -33,6 +33,8 @@ cister list                           # open changes with their stage
 cister archive                        # moves the change to archive/, spec to specs/
 ```
 
+Writing by hand? `cister brief` and `cister spec` ask the questions and write the files in the format `validate` checks.
+
 To save the test command, add `cister/config.toml` with `test_command = ["cargo", "test"]`; then plain `cister verify` runs it.
 
 ## The six stages
@@ -51,9 +53,11 @@ To save the test command, add `cister/config.toml` with `test_command = ["cargo"
 | Command | What it does | Exit code |
 |---------|--------------|-----------|
 | `cister init --harness claude,hermes` | creates `cister/` and writes each harness's files; idempotent, so it also serves as the update | 0 |
-| `cister new <name>` | creates `changes/<name>/` | 0 |
+| `cister new [name]` | creates `changes/<name>/`; in a terminal, asks for the name when omitted | 0 |
+| `cister brief [name]` | writes `brief.md` by asking What, Why and Approach (terminal only) | 0, or 1 without a terminal |
+| `cister spec [name]` | writes `spec.md` by asking requirements and scenarios; append, start over or cancel if it exists (terminal only) | 0, or 1 without a terminal |
 | `cister next [name]` | shows the stage, what is missing, what blocks it and the stage's instructions | 0 |
-| `cister approve [name]` | approves the current stage's artifact (`brief.md` and `spec.md` only) | 0, or 1 if refused |
+| `cister approve [name]` | approves the current stage's artifact (`brief.md` and `spec.md` only); in a terminal with several open changes, lists those waiting, shows the file and asks to confirm | 0, or 1 if refused |
 | `cister verify [name] [-- <command>]` | runs the test command and records its output and exit code in `verify.md`; with no command, runs `test_command` from `cister/config.toml` | the command's |
 | `cister archive [name]` | moves the change to `archive/` and copies `spec.md` to `specs/<name>.md` | 0, or 1 if the stage is not 6 |
 | `cister validate` | checks open and archived changes | 0 clean, 1 with problems |
