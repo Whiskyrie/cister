@@ -86,6 +86,23 @@ fn run(cli: Cli) -> Result<u8, String> {
         }
         Command::Next { name } => {
             let root = project_root()?;
+            if name.is_none() {
+                let open = cister::change::open_changes(&root).map_err(|e| e.to_string())?;
+                match open.len() {
+                    0 => {
+                        println!("No open change. Start one with `cister new <name>`.");
+                        return Ok(0);
+                    }
+                    1 => {}
+                    _ => {
+                        println!(
+                            "Open changes: {}. Run `cister next <name>`.",
+                            open.join(", ")
+                        );
+                        return Ok(0);
+                    }
+                }
+            }
             let name =
                 cister::change::resolve(&root, name.as_deref()).map_err(|e| e.to_string())?;
             let dir = root.join(cister::root::DIR).join("changes").join(&name);
@@ -152,6 +169,13 @@ fn run(cli: Cli) -> Result<u8, String> {
                 .as_secs();
             let code =
                 cister::verify::verify(&root, &dir, &command, now).map_err(|e| e.to_string())?;
+            if code != 0 {
+                if let Ok(md) = std::fs::read_to_string(dir.join("verify.md")) {
+                    if let Some(output) = captured_output(&md) {
+                        eprint!("{output}");
+                    }
+                }
+            }
             println!(
                 "verify: exit code {code}, recorded in {}/changes/{name}/verify.md",
                 cister::root::DIR
@@ -162,8 +186,26 @@ fn run(cli: Cli) -> Result<u8, String> {
     Ok(0)
 }
 
+/// The command output recorded inside the fenced block of verify.md.
+fn captured_output(md: &str) -> Option<&str> {
+    let start = md.find("```text\n")? + "```text\n".len();
+    let end = md.rfind("```")?;
+    md.get(start..end)
+}
+
 fn main() -> ExitCode {
-    match run(Cli::parse()) {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(e) => {
+            let _ = e.print();
+            // Exit 2 belongs to `guard`, so usage errors use 1.
+            return ExitCode::from(u8::from(!matches!(
+                e.kind(),
+                clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion
+            )));
+        }
+    };
+    match run(cli) {
         Ok(code) => ExitCode::from(code),
         Err(msg) => {
             eprintln!("error: {msg}");
