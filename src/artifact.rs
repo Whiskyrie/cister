@@ -18,8 +18,10 @@ fn lines_with_fence(text: &str) -> Vec<(&str, bool)> {
     out
 }
 
-fn is_heading(line: &str, fenced: bool) -> bool {
-    !fenced && line.starts_with('#')
+/// A level 1 or 2 heading (`# x`, `## x`, or a bare `#`/`##`) ends a section; deeper headings
+/// and lines like `#42` belong to the section.
+fn ends_section(line: &str, fenced: bool) -> bool {
+    !fenced && (matches!(line, "#" | "##") || line.starts_with("# ") || line.starts_with("## "))
 }
 
 fn section_name(line: &str, prefix: &str) -> bool {
@@ -40,7 +42,7 @@ pub fn check_brief(text: &str) -> Vec<String> {
         };
         let filled = lines[start + 1..]
             .iter()
-            .take_while(|&&(l, fenced)| !is_heading(l, fenced))
+            .take_while(|&&(l, fenced)| !ends_section(l, fenced))
             .any(|&(l, _)| !l.trim().is_empty());
         if !filled {
             reasons.push(format!("section \"{heading}\" is empty"));
@@ -69,7 +71,7 @@ pub fn check_spec(text: &str) -> Vec<String> {
             any = true;
             let name = line["## Requirement:".len()..].trim().to_string();
             current = Some((name, false));
-        } else if line.starts_with("## ") || line == "##" {
+        } else if ends_section(line, false) {
             finish(current.take(), &mut reasons);
         } else if section_name(line, "### Scenario:") {
             if let Some((_, has)) = current.as_mut() {
@@ -148,6 +150,28 @@ mod tests {
         assert!(!check_spec("").is_empty());
         let split = "## Requirement: A\n## Other\n### Scenario: s\n";
         assert!(!check_spec(split).is_empty());
+    }
+
+    #[test]
+    fn brief_section_continues_through_deeper_headings_and_hash_lines() {
+        let t = "## What\n### Detail\ntext\n## Why\n#42 is the issue\n## Approach\nz\n";
+        assert!(check_brief(t).is_empty(), "{:?}", check_brief(t));
+    }
+
+    #[test]
+    fn brief_section_ends_at_a_level_one_heading() {
+        let t = "## What\n# Title\ntext\n## Why\ny\n## Approach\nz\n";
+        let r = check_brief(t);
+        assert_eq!(r.len(), 1, "{r:?}");
+        assert!(r[0].contains("## What"));
+    }
+
+    #[test]
+    fn spec_requirement_ends_at_a_level_one_heading() {
+        let t = "## Requirement: A\n# Other\n### Scenario: s\n";
+        assert!(!check_spec(t).is_empty());
+        let ok = "## Requirement: A\n#42 note\n### Scenario: s\n";
+        assert!(check_spec(ok).is_empty());
     }
 
     #[test]
