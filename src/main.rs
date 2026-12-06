@@ -33,6 +33,14 @@ enum Command {
         /// Change name (optional when only one change is open)
         name: Option<String>,
     },
+    /// Run the test command and record the result in verify.md
+    Verify {
+        /// Change name (optional when only one change is open)
+        name: Option<String>,
+        /// The test command, after `--`
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
+    },
 }
 
 fn project_root() -> Result<PathBuf, String> {
@@ -40,7 +48,7 @@ fn project_root() -> Result<PathBuf, String> {
     cister::root::find_root(&cwd).ok_or_else(|| "not a cister project (run `cister init`)".into())
 }
 
-fn run(cli: Cli) -> Result<(), String> {
+fn run(cli: Cli) -> Result<u8, String> {
     match cli.command {
         Command::Init => {
             let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
@@ -75,13 +83,30 @@ fn run(cli: Cli) -> Result<(), String> {
             let file = cister::approve::approve(&dir, now).map_err(|e| e.to_string())?;
             println!("approved {file}");
         }
+        Command::Verify { name, command } => {
+            let root = project_root()?;
+            let name =
+                cister::change::resolve(&root, name.as_deref()).map_err(|e| e.to_string())?;
+            let dir = root.join(cister::root::DIR).join("changes").join(&name);
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|e| e.to_string())?
+                .as_secs();
+            let code =
+                cister::verify::verify(&root, &dir, &command, now).map_err(|e| e.to_string())?;
+            println!(
+                "verify: exit code {code}, recorded in {}/changes/{name}/verify.md",
+                cister::root::DIR
+            );
+            return Ok(u8::try_from(code).unwrap_or(1));
+        }
     }
-    Ok(())
+    Ok(0)
 }
 
 fn main() -> ExitCode {
     match run(Cli::parse()) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => ExitCode::from(code),
         Err(msg) => {
             eprintln!("error: {msg}");
             ExitCode::from(1)

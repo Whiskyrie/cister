@@ -61,3 +61,33 @@ fn approve_refuses_without_a_terminal() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("terminal"));
     assert!(!change.join("state.toml").exists());
 }
+
+#[test]
+fn verify_runs_command_and_exits_with_its_code() {
+    use cister::state::{sha256_hex, Approval, State};
+    let tmp = tempfile::tempdir().unwrap();
+    assert!(cister(tmp.path(), &["init"]).status.success());
+    assert!(cister(tmp.path(), &["new", "add-login"]).status.success());
+    let change = tmp.path().join("cister/changes/add-login");
+    let brief = "## What\nx\n## Why\ny\n## Approach\nz\n";
+    let spec = "## Requirement: A\n### Scenario: s\n";
+    std::fs::write(change.join("brief.md"), brief).unwrap();
+    std::fs::write(change.join("spec.md"), spec).unwrap();
+    std::fs::write(change.join("tasks.md"), "- [x] a\n").unwrap();
+    let mut state = State::default();
+    for (key, text) in [("brief", brief), ("spec", spec)] {
+        state.approvals.insert(
+            key.into(),
+            Approval {
+                sha256: sha256_hex(text.as_bytes()),
+                at: 1,
+            },
+        );
+    }
+    state.save(&change).unwrap();
+    let out = cister(tmp.path(), &["verify", "--", "true"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(change.join("verify.md").exists());
+    let out = cister(tmp.path(), &["verify", "--", "false"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+}

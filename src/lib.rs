@@ -8,6 +8,7 @@ pub mod next;
 pub mod root;
 pub mod stage;
 pub mod state;
+pub mod verify;
 
 use std::fmt;
 use std::path::Path;
