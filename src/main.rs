@@ -33,6 +33,11 @@ enum Command {
         /// Change name (optional when only one change is open)
         name: Option<String>,
     },
+    /// Archive a finished change: keep its spec and move it to the dated archive
+    Archive {
+        /// Change name (optional when only one change is open)
+        name: Option<String>,
+    },
     /// Run the test command and record the result in verify.md
     Verify {
         /// Change name (optional when only one change is open)
@@ -82,6 +87,18 @@ fn run(cli: Cli) -> Result<u8, String> {
                 .as_secs();
             let file = cister::approve::approve(&dir, now).map_err(|e| e.to_string())?;
             println!("approved {file}");
+        }
+        Command::Archive { name } => {
+            let root = project_root()?;
+            let name =
+                cister::change::resolve(&root, name.as_deref()).map_err(|e| e.to_string())?;
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|e| e.to_string())?
+                .as_secs();
+            let dest = cister::archive::archive(&root, &name, now).map_err(|e| e.to_string())?;
+            let shown = dest.strip_prefix(&root).unwrap_or(&dest);
+            println!("archived {name} to {}", shown.display());
         }
         Command::Verify { name, command } => {
             let root = project_root()?;
