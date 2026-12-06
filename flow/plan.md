@@ -1,6 +1,6 @@
 Stage 3, plan. Break the approved spec into small tasks.
 
-Write `tasks.md` in this change's folder as a checkbox list:
+Write `cister/changes/<name>/tasks.md` (<name> is the change on the `Change:` line above) as a checkbox list. Each task line starts with `- [ ]` at the start of the line:
 
 ```
 - [ ] Reject an empty name. Test: `empty_name_is_rejected`, written before the code.

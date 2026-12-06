@@ -1,4 +1,4 @@
-Stage 4, implement. Work through `tasks.md` one task at a time.
+Stage 4, implement. Work through `cister/changes/<name>/tasks.md` one task at a time.
 
 For each unchecked task, in order:
 
