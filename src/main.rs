@@ -1,5 +1,4 @@
 use clap::{Parser, Subcommand};
-use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -32,7 +31,7 @@ enum Command {
         /// Change name (optional when only one change is open)
         name: Option<String>,
     },
-    /// Approve brief.md or spec.md (humans only, needs a terminal)
+    /// Approve brief.md or spec.md once the human agrees
     Approve {
         /// Change name (optional when only one change is open)
         name: Option<String>,
@@ -116,9 +115,6 @@ fn run(cli: Cli) -> Result<u8, String> {
             let root = project_root()?;
             let name =
                 cister::change::resolve(&root, name.as_deref()).map_err(|e| e.to_string())?;
-            if !std::io::stdin().is_terminal() {
-                return Err("approve must be run by a human in a terminal".into());
-            }
             let dir = root.join(cister::root::DIR).join("changes").join(&name);
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

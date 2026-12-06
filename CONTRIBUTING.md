@@ -20,7 +20,7 @@ This repository uses cister on itself. For anything beyond a typo:
 
 1. `cargo install --path .` so the hook can find `cister`.
 2. `cister new <name>` and follow `cister next` through the six stages.
-3. Approve `brief.md` and `spec.md` yourself with `cister approve` in a terminal.
+3. Approve `brief.md` and `spec.md` with `cister approve` once you agree with them (or let your agent run it after you agree).
 4. Run `cister verify -- cargo test`, then `cister archive`, and include the archived change in the pull request.
 
 The design and its stated limits are in [docs/design.md](docs/design.md). If a change alters behaviour, update it and the README in the same pull request.

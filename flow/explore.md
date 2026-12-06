@@ -14,10 +14,11 @@ The problem or need behind it.
 How you intend to do it, in plain words. Name the main trade-off.
 ```
 
-3. Show the brief to the human and ask them to approve it.
+3. Show the brief to the human and ask if they agree with it.
+4. Once they agree in the conversation, run `cister approve`.
 
-You leave this stage when the human has run `cister approve`.
+You leave this stage when `cister approve` has recorded the approval.
 
-- Never run `cister approve` yourself. Approval belongs to the human.
+- Approve only after the human agrees. The decision is theirs.
 - Do not write code or `spec.md` yet.
-- If the human changes their mind, edit `brief.md` and ask again.
+- If the human asks for changes, edit `brief.md` and ask again.

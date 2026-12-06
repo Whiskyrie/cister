@@ -1,0 +1,12 @@
+[approvals.brief]
+sha256 = "1f394e05695c9dfbc3ea3c3d80e5abda15cde1d7614f8df6535424877a7b16f5"
+at = 1796581105
+
+[approvals.spec]
+sha256 = "42068f4570e33100e6a32ce95efa93e7595f7da1c91d939759efc38c444e58ba"
+at = 1796581131
+
+[verification]
+command = "sh -c cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test"
+exit_code = 0
+at = 1796581221

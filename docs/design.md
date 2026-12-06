@@ -114,7 +114,7 @@ What the agent sees:
 ```
 $ cister next
 Change: add-login · stage 1 of 6: explore
-Waiting: brief.md is valid but not approved (ask the human to run `cister approve`)
+Waiting: brief.md is valid but not approved (show it to the human; run `cister approve` once they agree)
 ```
 
 A valid artifact that is not approved yet keeps the change in its own stage.
@@ -169,14 +169,12 @@ not go red during normal work.
 
 - `cister approve` writes the hash of the approved content to `state.toml`. If
   the file changes afterwards, the approval drops and the stage goes back.
-- `cister approve` refuses to run when standard input is not a terminal. I
-  verified that Claude Code's shell tool runs without one; Hermes is not
-  verified yet. The skill tells the agent to ask the human for the approval
-  and never to run it.
-- The terminal check lives only in the thin command layer. The approval logic
-  is a library function, and that is how the tests approve. There is no
-  environment variable or flag to skip the check: any documented shortcut
-  would be a shortcut for the agent.
+- The agent runs `cister approve` after the human agrees in the
+  conversation, the way OpenSpec moves on once the human says so. The skill
+  and the explore and specify texts tell it to show the file and wait for
+  that agreement. An earlier version required a terminal so only a human
+  could approve; it was dropped because switching to a terminal twice per
+  change was friction the user did not want.
 
 **Stated limits** (the project README must state them in these words):
 
@@ -186,6 +184,9 @@ not go red during normal work.
 - A verification that passed does not drop when the code changes afterwards.
   Running `cister verify` again before archiving is the responsibility of
   whoever archives.
+- The agent runs `cister approve` itself once the human agrees in the
+  conversation. Nothing technical stops it from approving without asking;
+  only the skill and stage texts ask it to wait for the human.
 
 ## Project config
 
@@ -217,7 +218,7 @@ The Claude Code hook contract, checked against
   `matcher`. It is left out of the first version, and that is a known gap.
 
 The generated skill is the same for both and only a few lines long: before any
-change, run `cister next` and follow what it says; never run `cister approve`.
+change, run `cister next` and follow what it says; run `cister approve` only after the human agrees.
 All per-stage instruction text comes from the binary.
 
 ## What this adds to OpenSpec
@@ -225,7 +226,7 @@ All per-stage instruction text comes from the binary.
 OpenSpec already has `status`, `instructions`, `validate` and customisable
 schemas. From my reading of its documentation, `cister` adds:
 
-1. human approval as recorded state, bound to the content that was approved;
+1. the human's agreement as recorded state, bound to the content that was approved;
 2. an enforcement point in the harness (the hook), on top of validation;
 3. a verification stage whose evidence is produced by the CLI itself when it
    runs the tests, rather than typed by the agent;
@@ -243,7 +244,7 @@ they go into the README. Until then they rest on the documentation alone.
   `verify.md`.
 - **No spec merging:** `archive` copies the whole `spec.md` to
   `specs/<name>.md`. Changing an existing spec comes later.
-- **`approve` requires a terminal.**
+- **The agent approves after the human agrees** (changed from "approve requires a terminal" in change agent-approve).
 - **The verification is not bound to the code.** Binding it would mean
   depending on git and a hash of the tree, so it stays a stated limit.
 - **Name and logo:** `cister`, free on crates.io when checked on 2026-12-06.
@@ -273,6 +274,6 @@ These were decided while building; the code is now the reference for them.
   temporary directory from `init` to `archive`, including: an approval that
   drops when the file changes, `guard` blocking and allowing, and every
   failure listed in "What `cister validate` fails".
-- Tests of the binary for everything that needs no terminal, plus one
-  confirming that `cister approve` refuses without a terminal.
+- Tests of the binary, including one confirming that `cister approve` works
+  without a terminal.
 - The `cister` repository uses `cister` itself and runs `cister validate` in CI.

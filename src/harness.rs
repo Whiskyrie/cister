@@ -231,9 +231,9 @@ mod tests {
     }
 
     #[test]
-    fn skill_text_forbids_running_approve() {
+    fn skill_text_approves_only_after_agreement() {
         assert!(crate::flow::SKILL.contains("cister approve"));
-        assert!(crate::flow::SKILL.contains("never"));
+        assert!(crate::flow::SKILL.contains("agree"));
         assert!(crate::flow::SKILL.contains("name: cister"));
     }
 

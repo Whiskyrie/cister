@@ -9,7 +9,7 @@ pub fn render(name: &str, status: &Status) -> String {
         Detail::Missing(f) => format!("Missing: {f}"),
         Detail::Invalid(f, reasons) => format!("Invalid: {f}: {}", reasons.join("; ")),
         Detail::AwaitingApproval(f) => format!(
-            "Waiting: {f} is valid but not approved (ask the human to run `cister approve`)"
+            "Waiting: {f} is valid but not approved (show it to the human; run `cister approve` once they agree)"
         ),
         Detail::Tasks { done, total } => format!("Tasks: {done}/{total} done"),
         Detail::NeedsVerify => "Run: cister verify -- <your test command> (or `cister verify` with test_command in cister/config.toml)".to_string(),
@@ -52,7 +52,7 @@ mod tests {
             },
         );
         assert!(s.starts_with(
-            "Change: add-login · stage 1 of 6: explore\nWaiting: brief.md is valid but not approved"
+            "Change: add-login · stage 1 of 6: explore\nWaiting: brief.md is valid but not approved (show it"
         ));
     }
 
@@ -65,7 +65,7 @@ mod tests {
         );
         assert_eq!(
             line2(Detail::AwaitingApproval("spec.md")),
-            "Waiting: spec.md is valid but not approved (ask the human to run `cister approve`)"
+            "Waiting: spec.md is valid but not approved (show it to the human; run `cister approve` once they agree)"
         );
         assert_eq!(
             line2(Detail::Tasks { done: 1, total: 3 }),

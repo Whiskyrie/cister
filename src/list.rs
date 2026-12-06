@@ -14,7 +14,11 @@ pub fn render(root: &Path) -> Result<String> {
     if open.is_empty() && archived.is_empty() {
         return Ok("no changes yet (run cister new <name>)\n".to_string());
     }
-    let mut out = String::from("open:\n");
+    let mut out = String::from(if open.is_empty() {
+        "open: none\n"
+    } else {
+        "open:\n"
+    });
     for name in &open {
         let line = match status(&changes.join(name)) {
             Ok(st) => format!("stage {} of 6: {}", st.stage.number(), st.stage.id()),
@@ -91,5 +95,19 @@ mod tests {
             "{out}"
         );
         assert!(out.contains("  good  stage 1 of 6: explore"), "{out}");
+    }
+
+    #[test]
+    fn prints_open_none_when_only_archived() {
+        let tmp = project();
+        fs::create_dir_all(
+            tmp.path()
+                .join("cister/changes/archive/2026-12-06-agent-ux"),
+        )
+        .unwrap();
+        assert_eq!(
+            render(tmp.path()).unwrap(),
+            "open: none\narchived:\n  2026-12-06-agent-ux\n"
+        );
     }
 }

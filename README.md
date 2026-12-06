@@ -25,8 +25,8 @@ cargo install --path .
 cister init --harness claude,hermes   # creates cister/ and the harness files
 cister new add-login                  # creates cister/changes/add-login/
 cister next                           # the stage, what is missing, and the instructions
-# ...write brief.md as `next` says, then ask the human to run:
-cister approve                        # human only: needs a terminal
+# ...write brief.md as `next` says, show it to the human, and once they agree:
+cister approve                        # once the human agrees with brief.md
 # ...spec.md, tasks.md, the code, repeating `cister next` at each step
 cister verify -- cargo test           # runs the command and records the result
 cister list                           # open changes with their stage
@@ -77,6 +77,7 @@ A CLI cannot stop an agent that never calls it. This is where each gate actually
 
 - An agent with shell access can edit `state.toml` by hand, write a file through the shell to get around the hook, or write a fake `verify.md`. None of this is prevented, and CI cannot tell a human from an agent.
 - A verification that passed does not drop when the code changes afterwards. Running `cister verify` again before archiving is the responsibility of whoever archives.
+- The agent runs `cister approve` itself once the human agrees in the conversation. Nothing technical stops it from approving without asking; only the skill and stage texts ask it to wait for the human.
 
 ## Harnesses
 

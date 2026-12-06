@@ -16,10 +16,10 @@ One sentence stating what the system must do.
 - A scenario describes behaviour someone can observe from outside: output, exit code, file content. Do not describe internals.
 - Cover the failure cases the human cares about, not only the happy path.
 
-Then ask the human to read the spec and approve it.
+Then show the spec to the human. Once they agree in the conversation, run `cister approve`.
 
-You leave this stage when the human has run `cister approve`.
+You leave this stage when `cister approve` has recorded the approval.
 
-- Never run `cister approve` yourself.
+- Approve only after the human agrees.
 - Do not edit `brief.md`: that drops its approval.
 - Do not write code yet.

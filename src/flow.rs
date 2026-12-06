@@ -103,4 +103,21 @@ mod tests {
         assert!(text(Stage::Specify).contains("### Scenario:"));
         assert!(text(Stage::Plan).contains("- [ ]"));
     }
+
+    #[test]
+    fn approval_texts_say_approve_after_agreement() {
+        for body in [
+            def(Stage::Explore).instructions,
+            def(Stage::Specify).instructions,
+            SKILL,
+        ] {
+            assert!(body.contains("cister approve"), "{body}");
+            assert!(body.contains("agree"), "{body}");
+            assert!(
+                !body.to_lowercase().contains("never run `cister approve`"),
+                "{body}"
+            );
+            assert!(!body.contains("must never run"), "{body}");
+        }
+    }
 }

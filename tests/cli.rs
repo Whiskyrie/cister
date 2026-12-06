@@ -38,7 +38,7 @@ fn next_after_new_reports_stage_1_missing_brief() {
 }
 
 #[test]
-fn approve_refuses_without_a_terminal() {
+fn approve_works_without_a_terminal() {
     let tmp = tempfile::tempdir().unwrap();
     assert!(cister(tmp.path(), &["init"]).status.success());
     assert!(cister(tmp.path(), &["new", "add-login"]).status.success());
@@ -48,18 +48,17 @@ fn approve_refuses_without_a_terminal() {
         "## What\nx\n## Why\ny\n## Approach\nz\n",
     )
     .unwrap();
-    // Sanity: the brief is valid, so only the terminal check can refuse.
-    let next = cister(tmp.path(), &["next"]);
-    assert!(String::from_utf8_lossy(&next.stdout).contains("approve"));
     let out = Command::new(env!("CARGO_BIN_EXE_cister"))
         .args(["approve"])
         .current_dir(tmp.path())
         .stdin(std::process::Stdio::null())
         .output()
         .unwrap();
-    assert_eq!(out.status.code(), Some(1), "{out:?}");
-    assert!(String::from_utf8_lossy(&out.stderr).contains("terminal"));
-    assert!(!change.join("state.toml").exists());
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "approved brief.md\n");
+    assert!(change.join("state.toml").exists());
+    let next = cister(tmp.path(), &["next"]);
+    assert!(String::from_utf8_lossy(&next.stdout).contains("stage 2 of 6: specify"));
 }
 
 #[test]
