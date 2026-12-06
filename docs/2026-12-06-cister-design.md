@@ -1,0 +1,270 @@
+# Design: `cister`, a Rust CLI for spec-driven development with coding agents
+
+Date: 2026-12-06 · Status: approved
+
+## Intent
+
+One binary that carries the same way of working into any repository and any
+coding agent. The flow joins two things that live in separate tools today:
+
+- from OpenSpec: every change is a folder of artifacts (what changes, why, the
+  tasks), and when it is done its spec stays with the project. In the first
+  version `specs/` holds one file per archived change; merging them into a
+  single description of the system needs spec merging, which is out of scope;
+- from superpowers: the discipline of exploring before specifying, planning
+  test-first, and only calling work done with evidence.
+
+I am building it as a portfolio project: it shows how I automate the
+development workflow around coding agents, in a tool other people can run.
+
+## Goals
+
+1. A six-stage flow with gates between the stages, whose state lives on disk.
+2. The agent asks the CLI what to do (`cister next`). The instructions live in
+   the binary, not scattered across per-harness prompts.
+3. Supporting a new harness takes only a small adapter: where the skill is
+   written, and what the harness can enforce.
+4. First version: the whole flow working end to end in Claude Code and Hermes.
+
+## Out of scope for the first version
+
+- Flows that a project can edit (the flow is embedded data, but not configurable).
+- Other harnesses (Codex, OpenCode, Cursor and so on).
+- Merging specs by delta (ADDED/MODIFIED), as OpenSpec does.
+- Any call to a model API. The CLI is deterministic.
+- A git hook, `--json` output, publishing to crates.io.
+
+## What would count as failure even if it works
+
+- Becoming a prompt library that rewrites the superpowers skills.
+- Presenting the gates as security. They are a rail against skipping a stage
+  in a hurry, not a barrier against an agent that wants to get around them.
+- Half a framework instead of a small, finished tool.
+
+## Approaches considered
+
+1. **Generator only:** converts a neutral flow into each harness's format.
+   Small, but the discipline lives only in text.
+2. **Generator plus state (chosen):** the CLI also keeps every change on disk,
+   answers what the next stage is, and validates the gates. The generated
+   skills stay minimal.
+3. **A custom OpenSpec schema, no Rust:** cheapest, but it is configuration
+   for someone else's tool rather than a tool of its own.
+
+## The flow
+
+| # | Stage | Artifact | Ends when |
+|---|-------|----------|-----------|
+| 1 | explore | `brief.md` | the file is valid **and approved** |
+| 2 | specify | `spec.md` | the file is valid **and approved** |
+| 3 | plan | `tasks.md` | at least one checkbox task exists |
+| 4 | implement | code and tests | every task is checked |
+| 5 | verify | `verify.md` | `cister verify` recorded output with exit code 0 |
+| 6 | archive | spec in `specs/` | `cister archive` moved the change |
+
+**The current stage is derived from the files, not stored.** `state.toml`
+keeps only what cannot be derived: approvals and the verification record. Less
+state means less state that can lie.
+
+Minimum validity of each artifact:
+
+- `brief.md`: sections `What`, `Why` and `Approach` present and not empty.
+- `spec.md`: at least one `## Requirement:` with at least one `### Scenario:`.
+- `tasks.md`: `- [ ]` / `- [x]` lines.
+
+"Test first" in every task is required by the instruction text of the `plan`
+stage. The CLI cannot validate that and does not pretend to.
+
+## On disk
+
+```
+cister/
+  specs/
+    add-login.md            spec left by the archived change
+  changes/
+    add-login/
+      state.toml            approvals and the verification record
+      brief.md
+      spec.md
+      tasks.md
+      verify.md
+    archive/
+      2026-12-06-add-login/
+```
+
+## Commands
+
+| Command | What it does | Exit code |
+|---------|--------------|-----------|
+| `cister init --harness claude,hermes` | creates `cister/` and writes each harness's files; idempotent, so it also serves as the update | 0 |
+| `cister new <name>` | creates `changes/<name>/` | 0 |
+| `cister next [name]` | shows the stage, what is missing, what blocks it and the stage's instructions | 0 |
+| `cister approve [name]` | approves the current stage's artifact (`brief.md` and `spec.md` only) | 0, or 1 if refused |
+| `cister verify [name] -- <command>` | runs the test command and records its output and exit code in `verify.md` | the command's |
+| `cister archive [name]` | moves the change to `archive/` and copies `spec.md` to `specs/<name>.md` | 0, or 1 if the stage is not 6 |
+| `cister validate` | checks open and archived changes (see "What `cister validate` fails") | 0 clean, 1 with problems |
+| `cister guard` | entry point for the harness hook | 0 allows, 2 blocks |
+
+`[name]` is optional when exactly one change is open. With more than one, the
+command lists the open changes and asks for the name.
+
+What the agent sees:
+
+```
+$ cister next
+Change: add-login · stage 1 of 6: explore
+Waiting: brief.md is valid but not approved (ask the human to run `cister approve`)
+```
+
+A valid artifact that is not approved yet keeps the change in its own stage.
+There is no separate "awaiting approval" state: it is stage 1 or 2 with the
+file ready, and that file is what `cister approve` approves.
+
+## The gates: where they are real and where they are only advice
+
+A CLI cannot stop an agent that never calls it. This is where each gate
+actually holds:
+
+| Point | Holds where | What it guarantees |
+|-------|-------------|--------------------|
+| Stage derivation | always | `next`, `approve` and `archive` never skip a stage |
+| `cister validate` in CI | any harness | nothing was archived without passing the gates, and no later-stage artifact exists before the earlier stage ended. **It does not detect code written before the spec was approved** |
+| `cister guard` hook | Claude Code | blocks file edits outside `cister/` while a change is open and none is in `implement` or `verify` |
+| Skill text | Hermes (first version) | instruction only; the agent can ignore it |
+
+### What `cister validate` fails
+
+In open changes:
+
+- an artifact that exists but is invalid (see "Minimum validity");
+- a later-stage artifact present before the earlier stage ended, for example
+  `spec.md` while `brief.md` has no valid approval.
+
+In archived changes:
+
+- an approval hash that does not match `brief.md` or `spec.md`;
+- an unchecked task in `tasks.md`;
+- a missing verification, or one with a non-zero exit code.
+
+Not a failure: an open change sitting at any stage, approved or not. CI does
+not go red during normal work.
+
+### The `guard` rule in full
+
+- **Project root:** the nearest ancestor that contains `cister/`. Commands
+  start from the current directory; `guard` starts from the **target file**,
+  because the agent's current directory may not be the project root.
+- It reads the hook's JSON from standard input and takes the target file path.
+- It **allows** the edit if the target is outside the project root (agent
+  memory, temporary files), if it is inside `cister/`, or if no change is
+  open. The flow does not force anyone to use it to fix a typo.
+- It **blocks** (exit code 2, reason on stderr) if the target is in the
+  project, outside `cister/`, a change is open and none is in `implement` or
+  `verify`.
+- With no `cister/` in any ancestor, it allows.
+
+### Who records the approval
+
+- `cister approve` writes the hash of the approved content to `state.toml`. If
+  the file changes afterwards, the approval drops and the stage goes back.
+- `cister approve` refuses to run when standard input is not a terminal. I
+  verified that Claude Code's shell tool runs without one; Hermes is not
+  verified yet. The skill tells the agent to ask the human for the approval
+  and never to run it.
+- The terminal check lives only in the thin command layer. The approval logic
+  is a library function, and that is how the tests approve. There is no
+  environment variable or flag to skip the check: any documented shortcut
+  would be a shortcut for the agent.
+
+**Stated limits** (the project README must state them in these words):
+
+- An agent with shell access can edit `state.toml` by hand, write a file
+  through the shell to get around the hook, or write a fake `verify.md`. None
+  of this is prevented, and CI cannot tell a human from an agent.
+- A verification that passed does not drop when the code changes afterwards.
+  Running `cister verify` again before archiving is the responsibility of
+  whoever archives.
+
+## Harness adapters
+
+Each adapter declares three things: where the skill is written, which extra
+files the harness needs, and whether it can enforce `guard`.
+
+| Harness | Skill | Extra | Enforces `guard` |
+|---------|-------|-------|------------------|
+| Claude Code | `.claude/skills/cister/SKILL.md` | a `PreToolUse` entry (file edit → `cister guard`) merged into `.claude/settings.json` without removing what is already there | yes |
+| Hermes | `.hermes/skills/cister/SKILL.md` | none; `init` says the repository must be trusted with `hermes skills trust` | not in the first version (Hermes hooks live in the user's global configuration) |
+
+The Claude Code hook contract, checked against
+`https://code.claude.com/docs/en/hooks`:
+
+- Registration: `hooks.PreToolUse[]` with `matcher: "Edit|Write"` (an exact
+  list of names, not a regex) and one hook of `type: "command"` with
+  `command: "cister guard"`.
+- Standard input: JSON with `tool_name`, `tool_input` and `cwd`. For `Edit`
+  and `Write` the path is in `tool_input.file_path`, always absolute.
+- Blocking: exit code 2, with stderr returned to the agent as the reason.
+- Not confirmed in the documentation: whether `NotebookEdit` belongs in the
+  `matcher`. It is left out of the first version, and that is a known gap.
+
+The generated skill is the same for both and only a few lines long: before any
+change, run `cister next` and follow what it says; never run `cister approve`.
+All per-stage instruction text comes from the binary.
+
+## What this adds to OpenSpec
+
+OpenSpec already has `status`, `instructions`, `validate` and customisable
+schemas. From my reading of its documentation, `cister` adds:
+
+1. human approval as recorded state, bound to the content that was approved;
+2. an enforcement point in the harness (the hook), on top of validation;
+3. a verification stage whose evidence is produced by the CLI itself when it
+   runs the tests, rather than typed by the agent;
+4. a single binary, with no Node.
+
+These four points must be checked against the current OpenSpec release before
+they go into the README. Until then they rest on the documentation alone.
+
+## Decisions
+
+- **Language:** commands, stage names, templates and output are in English,
+  so the repository reads well for people and agents outside Brazil.
+- **The stage is derived from the files** rather than stored.
+- **`cister verify` runs the command** rather than accepting a hand-written
+  `verify.md`.
+- **No spec merging:** `archive` copies the whole `spec.md` to
+  `specs/<name>.md`. Changing an existing spec comes later.
+- **`approve` requires a terminal.**
+- **The verification is not bound to the code.** Binding it would mean
+  depending on git and a hash of the tree, so it stays a stated limit.
+- **Name and logo:** `cister`, free on crates.io when checked on 2026-12-06.
+  The logo is a seal with the number 1098 in Cistercian numerals, the year
+  Cîteaux Abbey was founded. The files and the usage guide are in
+  `assets/logo/`.
+- **No hook on Hermes** in the first version.
+- **MIT licence.** The instruction texts are written from scratch. OpenSpec
+  and superpowers (both MIT) are credited in the README as inspiration.
+
+## Left to the implementation
+
+The implementation plan pins the module layout and the `state.toml` format; the
+rest is decided while building.
+
+- Module layout, the error type, and the exact format of `state.toml` and
+  `verify.md`.
+- The format of the embedded data that describes the stages. It must allow
+  becoming an editable file later without rewriting the engine.
+- Dependencies. Expected: `clap`, `serde` with `toml`, `serde_json`, and a
+  hash crate. Nothing else without a reason.
+- The instruction text of each stage.
+
+## How to know it works
+
+- Unit tests for stage derivation, one case per row of the flow table.
+- An integration test, through the library, that drives a whole change in a
+  temporary directory from `init` to `archive`, including: an approval that
+  drops when the file changes, `guard` blocking and allowing, and every
+  failure listed in "What `cister validate` fails".
+- Tests of the binary for everything that needs no terminal, plus one
+  confirming that `cister approve` refuses without a terminal.
+- The `cister` repository uses `cister` itself and runs `cister validate` in CI.
