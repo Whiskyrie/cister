@@ -247,8 +247,7 @@ they go into the README. Until then they rest on the documentation alone.
 
 ## Left to the implementation
 
-The implementation plan pins the module layout and the `state.toml` format; the
-rest is decided while building.
+These were decided while building; the code is now the reference for them.
 
 - Module layout, the error type, and the exact format of `state.toml` and
   `verify.md`.
