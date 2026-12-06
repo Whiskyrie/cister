@@ -136,6 +136,17 @@ mod tests {
         }
     }
 
+    #[test]
+    fn blocks_file_under_a_source_folder_named_cister() {
+        let tmp = project_with_change();
+        let module = tmp.path().join("src/cister");
+        fs::create_dir_all(&module).unwrap();
+        assert!(matches!(
+            decide(&hook(&module.join("lib.rs"))),
+            Decision::Block(_)
+        ));
+    }
+
     /// Writes approved brief and spec plus the given tasks.md into a change folder.
     fn advance(tmp: &tempfile::TempDir, name: &str, tasks: &str) {
         let dir = tmp.path().join("cister/changes").join(name);

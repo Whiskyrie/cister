@@ -151,7 +151,7 @@ not go red during normal work.
 
 ### The `guard` rule in full
 
-- **Project root:** the nearest ancestor that contains `cister/`. Commands
+- **Project root:** the nearest ancestor that contains `cister/changes/`. Commands
   start from the current directory; `guard` starts from the **target file**,
   because the agent's current directory may not be the project root.
 - It reads the hook's JSON from standard input and takes the target file path.
@@ -161,7 +161,7 @@ not go red during normal work.
 - It **blocks** (exit code 2, reason on stderr) if the target is in the
   project, outside `cister/`, a change is open and none is in `implement` or
   `verify`.
-- With no `cister/` in any ancestor, it allows.
+- With no `cister/changes/` in any ancestor, it allows.
 
 ### Who records the approval
 
