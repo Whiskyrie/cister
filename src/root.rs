@@ -31,7 +31,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let deep = tmp.path().join("a/b");
         std::fs::create_dir_all(&deep).unwrap();
-/// A bare `cister/` is not enough: harness skill folders and source modules use that name.
+        // Assumes no ancestor of the system temp dir contains a `cister/changes/` folder.
         assert_eq!(find_root(&deep), None);
     }
 
