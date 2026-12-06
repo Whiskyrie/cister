@@ -1,6 +1,6 @@
 //! `cister approve`: records human approval of brief.md or spec.md.
 
-use crate::stage::{status, Detail};
+use crate::stage::{status, Detail, Stage};
 use crate::state::{sha256_hex, Approval, State};
 use crate::{Error, Result};
 use std::fs;
@@ -10,6 +10,12 @@ use std::path::Path;
 /// Returns the file name that was approved.
 pub fn approve(change_dir: &Path, now: u64) -> Result<&'static str> {
     let st = status(change_dir)?;
+    if st.stage > Stage::Specify {
+        return Err(Error::msg(format!(
+            "nothing to approve at stage {}",
+            st.stage.id()
+        )));
+    }
     let file = match st.detail {
         Detail::AwaitingApproval(file) => file,
         Detail::Invalid(f, _) => return Err(Error::msg(format!("{f} is invalid"))),
@@ -78,7 +84,10 @@ mod tests {
         .unwrap();
         approve(d.path(), 2).unwrap();
         let err = approve(d.path(), 3).unwrap_err();
-        assert!(err.to_string().contains("tasks.md is missing"), "{err}");
+        assert!(
+            err.to_string().contains("nothing to approve at stage plan"),
+            "{err}"
+        );
         fs::write(d.path().join("tasks.md"), "- [ ] a\n").unwrap();
         let err = approve(d.path(), 4).unwrap_err();
         assert!(
