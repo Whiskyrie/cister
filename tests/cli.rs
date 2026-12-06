@@ -91,3 +91,39 @@ fn verify_runs_command_and_exits_with_its_code() {
     let out = cister(tmp.path(), &["verify", "--", "false"]);
     assert_eq!(out.status.code(), Some(1), "{out:?}");
 }
+
+#[test]
+fn guard_blocks_with_exit_2_and_reason_on_stderr() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let tmp = tempfile::tempdir().unwrap();
+    assert!(cister(tmp.path(), &["init"]).status.success());
+    assert!(cister(tmp.path(), &["new", "add-login"]).status.success());
+    let hook = serde_json::json!({
+        "tool_name": "Edit",
+        "tool_input": {"file_path": tmp.path().join("src/main.rs")},
+    })
+    .to_string();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_cister"))
+        .arg("guard")
+        .current_dir(tmp.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(hook.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("add-login") && err.contains("explore"),
+        "{err}"
+    );
+    assert!(out.stdout.is_empty());
+}

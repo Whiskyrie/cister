@@ -40,6 +40,8 @@ enum Command {
     },
     /// Check every change for skipped gates (for CI)
     Validate,
+    /// PreToolUse hook: reads the hook JSON on stdin, exits 2 to block an edit
+    Guard,
     /// Run the test command and record the result in verify.md
     Verify {
         /// Change name (optional when only one change is open)
@@ -112,6 +114,16 @@ fn run(cli: Cli) -> Result<u8, String> {
                     eprintln!("{p}");
                 }
                 return Ok(1);
+            }
+        }
+        Command::Guard => {
+            let mut input = String::new();
+            if std::io::Read::read_to_string(&mut std::io::stdin(), &mut input).is_err() {
+                return Ok(0);
+            }
+            if let cister::guard::Decision::Block(msg) = cister::guard::decide(&input) {
+                eprintln!("{msg}");
+                return Ok(2);
             }
         }
         Command::Verify { name, command } => {
