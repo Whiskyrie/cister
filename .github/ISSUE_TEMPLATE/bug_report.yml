@@ -1,0 +1,44 @@
+name: Bug report
+description: Something cister does is wrong or breaks.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: cister version
+      description: Output of `cister --version`.
+      placeholder: cister 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: harness
+    attributes:
+      label: Harness
+      options:
+        - Claude Code
+        - Hermes
+        - None (CLI only)
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Commands you ran
+      description: The exact commands, in order.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Output and exit code. Include `cister next` output if the stage looks wrong.
+      render: text
+    validations:
+      required: true
