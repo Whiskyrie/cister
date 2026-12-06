@@ -1,0 +1,1 @@
+test_command = ["sh", "-c", "cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test"]

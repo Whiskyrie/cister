@@ -100,10 +100,11 @@ cister/
 | `cister new <name>` | creates `changes/<name>/` | 0 |
 | `cister next [name]` | shows the stage, what is missing, what blocks it and the stage's instructions | 0 |
 | `cister approve [name]` | approves the current stage's artifact (`brief.md` and `spec.md` only) | 0, or 1 if refused |
-| `cister verify [name] -- <command>` | runs the test command and records its output and exit code in `verify.md` | the command's |
+| `cister verify [name] [-- <command>]` | runs the test command and records its output and exit code in `verify.md`; with no command, runs `test_command` from `cister/config.toml` | the command's |
 | `cister archive [name]` | moves the change to `archive/` and copies `spec.md` to `specs/<name>.md` | 0, or 1 if the stage is not 6 |
 | `cister validate` | checks open and archived changes (see "What `cister validate` fails") | 0 clean, 1 with problems |
-| `cister guard` | entry point for the harness hook | 0 allows, 2 blocks |
+| `cister list` | open changes with their stage, then archived changes | 0 |
+| `cister guard` | entry point for the harness hook (hidden from `--help`) | 0 allows, 2 blocks |
 
 `[name]` is optional when exactly one change is open. With more than one, the
 command lists the open changes and asks for the name.
@@ -129,7 +130,7 @@ actually holds:
 |-------|-------------|--------------------|
 | Stage derivation | always | `next`, `approve` and `archive` never skip a stage |
 | `cister validate` in CI | any harness | nothing was archived without passing the gates, and no later-stage artifact exists before the earlier stage ended. **It does not detect code written before the spec was approved** |
-| `cister guard` hook | Claude Code | blocks file edits outside `cister/` while a change is open and none is in `implement` or `verify` |
+| `cister guard` hook | Claude Code | blocks file edits outside `cister/` while a change is open and none is in `implement`, `verify` or `archive` |
 | Skill text | Hermes (first version) | instruction only; the agent can ignore it |
 
 ### What `cister validate` fails
@@ -159,8 +160,9 @@ not go red during normal work.
   memory, temporary files), if it is inside `cister/`, or if no change is
   open. The flow does not force anyone to use it to fix a typo.
 - It **blocks** (exit code 2, reason on stderr) if the target is in the
-  project, outside `cister/`, a change is open and none is in `implement` or
-  `verify`.
+  project, outside `cister/`, a change is open and none is in `implement`,
+  `verify` or `archive`. Archive is allowed so a typo found after a passing
+  verify can be fixed; run `cister verify` again before archiving.
 - With no `cister/changes/` in any ancestor, it allows.
 
 ### Who records the approval
@@ -184,6 +186,13 @@ not go red during normal work.
 - A verification that passed does not drop when the code changes afterwards.
   Running `cister verify` again before archiving is the responsibility of
   whoever archives.
+
+## Project config
+
+`cister/config.toml` is optional; `init` does not create it. Its one key is
+`test_command`, an array of strings such as `test_command = ["cargo", "test"]`.
+`cister verify` with no command runs it; an explicit `-- <command>` wins. With
+no command and no `test_command`, `verify` exits 1 and writes nothing.
 
 ## Harness adapters
 

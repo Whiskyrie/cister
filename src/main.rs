@@ -44,14 +44,17 @@ enum Command {
     },
     /// Check every change for skipped gates (for CI)
     Validate,
+    /// List open changes with their stage, then archived changes
+    List,
     /// PreToolUse hook: reads the hook JSON on stdin, exits 2 to block an edit
+    #[command(hide = true)]
     Guard,
     /// Run the test command and record the result in verify.md
     Verify {
         /// Change name (optional when only one change is open)
         name: Option<String>,
-        /// The test command, after `--`
-        #[arg(last = true, required = true)]
+        /// The test command, after `--` (default: test_command in cister/config.toml)
+        #[arg(last = true)]
         command: Vec<String>,
     },
 }
@@ -136,6 +139,13 @@ fn run(cli: Cli) -> Result<u8, String> {
             let shown = dest.strip_prefix(&root).unwrap_or(&dest);
             println!("archived {name} to {}", shown.display());
         }
+        Command::List => {
+            let root = project_root()?;
+            print!(
+                "{}",
+                cister::list::render(&root).map_err(|e| e.to_string())?
+            );
+        }
         Command::Validate => {
             let root = project_root()?;
             let problems = cister::validate::validate(&root).map_err(|e| e.to_string())?;
@@ -163,6 +173,13 @@ fn run(cli: Cli) -> Result<u8, String> {
             let name =
                 cister::change::resolve(&root, name.as_deref()).map_err(|e| e.to_string())?;
             let dir = root.join(cister::root::DIR).join("changes").join(&name);
+            let command = if command.is_empty() {
+                cister::config::test_command(&root)
+                    .map_err(|e| e.to_string())?
+                    .ok_or("no test command: pass `-- <command>` or set test_command in cister/config.toml")?
+            } else {
+                command
+            };
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_err(|e| e.to_string())?

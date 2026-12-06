@@ -1,6 +1,6 @@
 Stage 2, specify. Turn the approved brief into a spec of observable behaviour.
 
-Write `cister/changes/<name>/spec.md` (<name> is the change on the `Change:` line above), using this skeleton:
+Write `cister/changes/<name>/spec.md`, using this skeleton:
 
 ```
 ## Requirement: <short name>

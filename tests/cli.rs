@@ -310,3 +310,90 @@ fn archive_exits_0_on_a_prepared_change() {
     assert!(root.join("cister/specs/add-login.md").is_file());
     assert!(!change.exists());
 }
+
+#[test]
+fn verify_without_command_uses_config() {
+    let tmp = tempfile::tempdir().unwrap();
+    let change = init_with_change(tmp.path());
+    prepare_for_verify(&change);
+    std::fs::write(
+        tmp.path().join("cister/config.toml"),
+        "test_command = [\"sh\", \"-c\", \"echo from-config\"]\n",
+    )
+    .unwrap();
+    let out = cister(tmp.path(), &["verify"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let md = std::fs::read_to_string(change.join("verify.md")).unwrap();
+    assert!(md.contains("from-config"), "{md}");
+}
+
+#[test]
+fn verify_explicit_command_wins_over_config() {
+    let tmp = tempfile::tempdir().unwrap();
+    let change = init_with_change(tmp.path());
+    prepare_for_verify(&change);
+    std::fs::write(
+        tmp.path().join("cister/config.toml"),
+        "test_command = [\"false\"]\n",
+    )
+    .unwrap();
+    let out = cister(tmp.path(), &["verify", "--", "true"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let md = std::fs::read_to_string(change.join("verify.md")).unwrap();
+    assert!(md.contains("Command: `true`"), "{md}");
+}
+
+#[test]
+fn verify_without_command_or_config_exits_1_and_writes_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let change = init_with_change(tmp.path());
+    prepare_for_verify(&change);
+    let out = cister(tmp.path(), &["verify"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("-- <command>") && err.contains("test_command"),
+        "{err}"
+    );
+    assert!(!change.join("verify.md").exists());
+}
+
+#[test]
+fn verify_with_invalid_config_exits_1_naming_config() {
+    let tmp = tempfile::tempdir().unwrap();
+    let change = init_with_change(tmp.path());
+    prepare_for_verify(&change);
+    std::fs::write(tmp.path().join("cister/config.toml"), "test_command = [\n").unwrap();
+    let out = cister(tmp.path(), &["verify"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("config.toml"));
+    assert!(!change.join("verify.md").exists());
+}
+
+#[test]
+fn list_exits_0() {
+    let tmp = tempfile::tempdir().unwrap();
+    init_with_change(tmp.path());
+    let out = cister(tmp.path(), &["list"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "open:\n  add-login  stage 1 of 6: explore\n"
+    );
+}
+
+#[test]
+fn help_lists_commands_without_guard() {
+    let tmp = tempfile::tempdir().unwrap();
+    let out = cister(tmp.path(), &["--help"]);
+    let help = String::from_utf8_lossy(&out.stdout);
+    for cmd in [
+        "init", "new", "next", "approve", "verify", "archive", "validate", "list",
+    ] {
+        assert!(
+            help.contains(&format!("  {cmd} ")),
+            "{cmd} missing:\n{help}"
+        );
+    }
+    assert!(!help.contains("  guard "), "{help}");
+}

@@ -12,14 +12,17 @@ pub fn render(name: &str, status: &Status) -> String {
             "Waiting: {f} is valid but not approved (ask the human to run `cister approve`)"
         ),
         Detail::Tasks { done, total } => format!("Tasks: {done}/{total} done"),
-        Detail::NeedsVerify => "Run: cister verify -- <your test command>".to_string(),
+        Detail::NeedsVerify => "Run: cister verify -- <your test command> (or `cister verify` with test_command in cister/config.toml)".to_string(),
         Detail::Ready => "Ready: run `cister archive`".to_string(),
     };
     format!(
         "Change: {name} · stage {} of 6: {}\n{line}\n\n{}\n",
         status.stage.number(),
         status.stage.id(),
-        flow::def(status.stage).instructions.trim_end()
+        flow::def(status.stage)
+            .instructions
+            .trim_end()
+            .replace("<name>", name)
     )
 }
 
@@ -70,7 +73,7 @@ mod tests {
         );
         assert_eq!(
             line2(Detail::NeedsVerify),
-            "Run: cister verify -- <your test command>"
+            "Run: cister verify -- <your test command> (or `cister verify` with test_command in cister/config.toml)"
         );
         assert_eq!(line2(Detail::Ready), "Ready: run `cister archive`");
     }
@@ -84,9 +87,40 @@ mod tests {
                 detail: Detail::Missing("tasks.md"),
             },
         );
-        let body = flow::def(Stage::Plan).instructions.trim_end();
+        let body = flow::def(Stage::Plan)
+            .instructions
+            .trim_end()
+            .replace("<name>", "c");
         assert!(s.contains("\n\n"));
         assert!(s.ends_with(&format!("{body}\n")));
         assert!(!s.ends_with("\n\n"));
+    }
+
+    #[test]
+    fn render_substitutes_the_change_name() {
+        for stage in [
+            Stage::Explore,
+            Stage::Specify,
+            Stage::Plan,
+            Stage::Implement,
+            Stage::Archive,
+        ] {
+            let s = render(
+                "agent-ux",
+                &Status {
+                    stage,
+                    detail: Detail::Missing("x"),
+                },
+            );
+            assert!(!s.contains("<name>"), "{stage:?}: {s}");
+        }
+        let s = render(
+            "agent-ux",
+            &Status {
+                stage: Stage::Explore,
+                detail: Detail::Missing("brief.md"),
+            },
+        );
+        assert!(s.contains("cister/changes/agent-ux/brief.md"));
     }
 }

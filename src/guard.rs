@@ -60,7 +60,7 @@ fn try_decide(hook_json: &str) -> Option<Decision> {
     for name in &names {
         let dir = root.join(DIR).join("changes").join(name);
         let st = status(&dir).ok()?;
-        if matches!(st.stage, Stage::Implement | Stage::Verify) {
+        if matches!(st.stage, Stage::Implement | Stage::Verify | Stage::Archive) {
             return None;
         }
         if name == first {
@@ -182,6 +182,26 @@ mod tests {
     fn allows_source_edit_while_change_is_at_verify() {
         let tmp = project_with_change();
         advance(&tmp, "add-login", "- [x] a\n");
+        assert_eq!(
+            decide(&hook(&tmp.path().join("src/main.rs"))),
+            Decision::Allow
+        );
+    }
+
+    #[test]
+    fn allows_source_edit_while_change_is_at_archive() {
+        let tmp = project_with_change();
+        advance(&tmp, "add-login", "- [x] a\n");
+        let dir = tmp.path().join("cister/changes/add-login");
+        fs::write(dir.join("verify.md"), "# Verification\n").unwrap();
+        let mut state = crate::state::State::load(&dir).unwrap();
+        state.verification = Some(crate::state::Verification {
+            command: "true".to_string(),
+            exit_code: 0,
+            at: 1,
+        });
+        state.save(&dir).unwrap();
+        assert_eq!(status(&dir).unwrap().stage, Stage::Archive);
         assert_eq!(
             decide(&hook(&tmp.path().join("src/main.rs"))),
             Decision::Allow
