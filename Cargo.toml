@@ -1,0 +1,12 @@
+[package]
+name = "cister"
+version = "0.1.0"
+edition = "2021"
+description = "Drives code changes through six gated stages"
+license = "MIT"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+
+[dev-dependencies]
+tempfile = "3"

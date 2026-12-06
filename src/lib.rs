@@ -1,0 +1,32 @@
+//! cister: drives code changes through six gated stages.
+
+pub mod change;
+pub mod root;
+
+use std::fmt;
+use std::path::Path;
+
+/// Error type for all cister operations.
+#[derive(Debug)]
+pub struct Error(String);
+
+impl Error {
+    pub fn msg(message: impl Into<String>) -> Self {
+        Error(message.into())
+    }
+
+    /// Error about a file or directory; the message names the path.
+    pub fn at(path: &Path, message: impl fmt::Display) -> Self {
+        Error(format!("{}: {}", path.display(), message))
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Error {}
+
+pub type Result<T> = std::result::Result<T, Error>;
