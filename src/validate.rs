@@ -42,12 +42,15 @@ fn check_open(dir: &Path, name: &str, problems: &mut Vec<String>) {
             return;
         }
     };
+    // verify.md only exists because `cister verify` ran at stage verify or later, so a recorded
+    // verification keeps it legitimate even when tasks were reopened afterwards.
+    let verified = State::load(dir).is_ok_and(|s| s.verification.is_some());
     type Check = fn(&str) -> Vec<String>;
     let files: [(&str, Option<Check>, bool); 4] = [
         ("brief.md", Some(check_brief), false),
         ("spec.md", Some(check_spec), stage < Stage::Specify),
         ("tasks.md", Some(check_tasks), stage < Stage::Plan),
-        ("verify.md", None, stage < Stage::Verify),
+        ("verify.md", None, stage < Stage::Verify && !verified),
     ];
     for (file, check, ahead) in files {
         let path = dir.join(file);
@@ -289,6 +292,20 @@ mod tests {
         let problems = validate(d.path()).unwrap();
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].contains("verify.md exists before implement"));
+    }
+
+    #[test]
+    fn reopened_tasks_after_a_verify_run_are_not_a_problem() {
+        let d = project();
+        let dir = change_dir(d.path(), "add-login");
+        fs::write(dir.join("brief.md"), BRIEF).unwrap();
+        fs::write(dir.join("spec.md"), SPEC).unwrap();
+        fs::write(dir.join("tasks.md"), "- [x] a\n").unwrap();
+        approve(&dir, "brief", "brief.md");
+        approve(&dir, "spec", "spec.md");
+        crate::verify::verify(d.path(), &dir, &["false".to_string()], 3).unwrap();
+        fs::write(dir.join("tasks.md"), "- [x] a\n- [ ] fix the failure\n").unwrap();
+        assert_eq!(validate(d.path()).unwrap(), Vec::<String>::new());
     }
 
     #[test]
