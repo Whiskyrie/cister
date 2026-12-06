@@ -35,7 +35,7 @@ pub fn validate(root: &Path) -> Result<Vec<String>> {
 }
 
 fn check_open(dir: &Path, name: &str, problems: &mut Vec<String>) {
-    let stage = match State::load(dir).and_then(|_| status(dir)) {
+    let stage = match status(dir) {
         Ok(st) => st.stage,
         Err(e) => {
             problems.push(format!("{name}: {e}"));
@@ -100,7 +100,10 @@ fn check_archived(dir: &Path, name: &str, problems: &mut Vec<String>) {
                 ));
             }
         }
-        Err(_) => problems.push(format!("{name}: tasks.md is missing")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            problems.push(format!("{name}: tasks.md is missing"));
+        }
+        Err(e) => problems.push(format!("{name}: {}", Error::at(&dir.join("tasks.md"), e))),
     }
     match &state.verification {
         None => problems.push(format!("{name}: no verification recorded in state.toml")),
@@ -246,5 +249,110 @@ mod tests {
         let d = project();
         archived(d.path(), "2026-12-06-add-login", "- [x] a\n", 0);
         assert_eq!(validate(d.path()).unwrap(), Vec::<String>::new());
+    }
+
+    const ARCH: &str = "2026-12-06-add-login";
+
+    fn only_problem(root: &Path) -> String {
+        let problems = validate(root).unwrap();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].starts_with(&format!("{ARCH}: ")),
+            "{problems:?}"
+        );
+        problems.into_iter().next().unwrap()
+    }
+
+    #[test]
+    fn open_change_with_tasks_before_spec_approval_fails() {
+        let d = project();
+        let dir = change_dir(d.path(), "add-login");
+        fs::write(dir.join("brief.md"), BRIEF).unwrap();
+        approve(&dir, "brief", "brief.md");
+        fs::write(dir.join("spec.md"), SPEC).unwrap();
+        fs::write(dir.join("tasks.md"), "- [ ] a\n").unwrap();
+        let problems = validate(d.path()).unwrap();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("tasks.md exists before specify"));
+    }
+
+    #[test]
+    fn open_change_with_verify_before_tasks_done_fails() {
+        let d = project();
+        let dir = change_dir(d.path(), "add-login");
+        fs::write(dir.join("brief.md"), BRIEF).unwrap();
+        fs::write(dir.join("spec.md"), SPEC).unwrap();
+        fs::write(dir.join("tasks.md"), "- [ ] a\n").unwrap();
+        approve(&dir, "brief", "brief.md");
+        approve(&dir, "spec", "spec.md");
+        fs::write(dir.join("verify.md"), "# Verification\n").unwrap();
+        let problems = validate(d.path()).unwrap();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("verify.md exists before implement"));
+    }
+
+    #[test]
+    fn archived_change_with_edited_spec_fails() {
+        let d = project();
+        let dir = archived(d.path(), ARCH, "- [x] a\n", 0);
+        fs::write(dir.join("spec.md"), format!("{SPEC}### Scenario: t\n")).unwrap();
+        assert!(only_problem(d.path()).contains("spec.md"));
+    }
+
+    #[test]
+    fn archived_change_without_approval_fails() {
+        let d = project();
+        let dir = archived(d.path(), ARCH, "- [x] a\n", 0);
+        let mut state = State::load(&dir).unwrap();
+        state.approvals.remove("brief");
+        state.save(&dir).unwrap();
+        assert!(only_problem(d.path()).contains("brief.md"));
+    }
+
+    #[test]
+    fn archived_change_without_verification_fails() {
+        let d = project();
+        let dir = archived(d.path(), ARCH, "- [x] a\n", 0);
+        let mut state = State::load(&dir).unwrap();
+        state.verification = None;
+        state.save(&dir).unwrap();
+        assert!(only_problem(d.path()).contains("verification"));
+    }
+
+    #[test]
+    fn archived_change_without_tasks_file_fails() {
+        let d = project();
+        let dir = archived(d.path(), ARCH, "- [x] a\n", 0);
+        fs::remove_file(dir.join("tasks.md")).unwrap();
+        assert!(only_problem(d.path()).contains("tasks.md is missing"));
+    }
+
+    #[test]
+    fn archived_change_with_unreadable_tasks_reports_error() {
+        let d = project();
+        let dir = archived(d.path(), ARCH, "- [x] a\n", 0);
+        fs::remove_file(dir.join("tasks.md")).unwrap();
+        fs::create_dir(dir.join("tasks.md")).unwrap();
+        let p = only_problem(d.path());
+        assert!(p.contains("tasks.md") && !p.contains("is missing"), "{p}");
+    }
+
+    #[test]
+    fn archived_change_with_corrupt_state_fails_naming_file() {
+        let d = project();
+        let dir = archived(d.path(), ARCH, "- [x] a\n", 0);
+        fs::write(dir.join("state.toml"), "= = bad").unwrap();
+        assert!(only_problem(d.path()).contains("state.toml"));
+    }
+
+    #[test]
+    fn archived_change_with_missing_brief_and_no_approval_fails() {
+        let d = project();
+        let dir = archived(d.path(), ARCH, "- [x] a\n", 0);
+        fs::remove_file(dir.join("brief.md")).unwrap();
+        let mut state = State::load(&dir).unwrap();
+        state.approvals.remove("brief");
+        state.save(&dir).unwrap();
+        assert!(only_problem(d.path()).contains("brief.md"));
     }
 }
