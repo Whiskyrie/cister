@@ -1,5 +1,6 @@
 //! cister: drives code changes through six gated stages.
 
+pub mod artifact;
 pub mod change;
 pub mod root;
 
