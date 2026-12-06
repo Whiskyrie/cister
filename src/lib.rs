@@ -3,6 +3,8 @@
 pub mod artifact;
 pub mod change;
 pub mod root;
+pub mod stage;
+pub mod state;
 
 use std::fmt;
 use std::path::Path;
