@@ -127,3 +127,17 @@ fn guard_blocks_with_exit_2_and_reason_on_stderr() {
     );
     assert!(out.stdout.is_empty());
 }
+
+#[test]
+fn guard_with_empty_stdin_exits_0_silently() {
+    use std::process::Stdio;
+    let tmp = tempfile::tempdir().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_cister"))
+        .arg("guard")
+        .current_dir(tmp.path())
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(out.stderr.is_empty() && out.stdout.is_empty());
+}

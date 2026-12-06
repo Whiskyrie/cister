@@ -20,6 +20,8 @@ fn resolve(path: &Path) -> Option<(PathBuf, PathBuf)> {
         tail.push(existing.file_name()?);
         existing = existing.parent()?;
     }
+    // Symlinks pointing out of the project resolve to their target, so they count as
+    // outside edits (fail-open).
     let base = existing.canonicalize().ok()?;
     let start = if base.is_dir() {
         base.clone()
@@ -134,14 +136,13 @@ mod tests {
         }
     }
 
-    #[test]
-    fn allows_source_edit_while_change_is_at_implement() {
-        let tmp = project_with_change();
-        let dir = tmp.path().join("cister/changes/add-login");
-        let write = |name: &str, text: &str| fs::write(dir.join(name), text).unwrap();
+    /// Writes approved brief and spec plus the given tasks.md into a change folder.
+    fn advance(tmp: &tempfile::TempDir, name: &str, tasks: &str) {
+        let dir = tmp.path().join("cister/changes").join(name);
+        let write = |file: &str, text: &str| fs::write(dir.join(file), text).unwrap();
         write("brief.md", "## What\nx\n## Why\ny\n## Approach\nz\n");
         write("spec.md", "## Requirement: A\n### Scenario: s\n");
-        write("tasks.md", "- [ ] a\n");
+        write("tasks.md", tasks);
         let mut state = crate::state::State::load(&dir).unwrap();
         for (key, file) in [("brief", "brief.md"), ("spec", "spec.md")] {
             let bytes = fs::read(dir.join(file)).unwrap();
@@ -154,6 +155,12 @@ mod tests {
             );
         }
         state.save(&dir).unwrap();
+    }
+
+    #[test]
+    fn allows_source_edit_while_change_is_at_implement() {
+        let tmp = project_with_change();
+        advance(&tmp, "add-login", "- [ ] a\n");
         assert_eq!(
             decide(&hook(&tmp.path().join("src/main.rs"))),
             Decision::Allow
@@ -161,13 +168,53 @@ mod tests {
     }
 
     #[test]
-    fn allows_new_file_in_missing_subdir() {
-        // The folder does not exist yet: the guard must still resolve the project
-        // and apply the stage rules (here: change at explore, so it blocks).
+    fn allows_source_edit_while_change_is_at_verify() {
+        let tmp = project_with_change();
+        advance(&tmp, "add-login", "- [x] a\n");
+        assert_eq!(
+            decide(&hook(&tmp.path().join("src/main.rs"))),
+            Decision::Allow
+        );
+    }
+
+    #[test]
+    fn allows_when_any_open_change_is_at_implement() {
+        let tmp = project_with_change();
+        crate::change::new_change(tmp.path(), "zeta").unwrap();
+        advance(&tmp, "zeta", "- [ ] a\n");
+        assert_eq!(
+            decide(&hook(&tmp.path().join("src/main.rs"))),
+            Decision::Allow
+        );
+    }
+
+    #[test]
+    fn blocks_new_file_in_missing_subdir_at_explore() {
+        // The folder does not exist yet; the path must still resolve into the project.
         let tmp = project_with_change();
         let f = tmp.path().join("src/new/file.rs");
         assert!(matches!(decide(&hook(&f)), Decision::Block(_)));
-        // With a change at implement the same path is allowed (covered above).
+    }
+
+    #[test]
+    fn allows_new_file_in_missing_subdir() {
+        let tmp = project_with_change();
+        advance(&tmp, "add-login", "- [ ] a\n");
+        let f = tmp.path().join("src/new/file.rs");
+        assert_eq!(decide(&hook(&f)), Decision::Allow);
+    }
+
+    #[test]
+    fn blocks_relative_path_joined_to_cwd() {
+        let tmp = project_with_change();
+        let j = json!({"tool_input": {"file_path": "src/main.rs"}, "cwd": tmp.path()}).to_string();
+        assert!(matches!(decide(&j), Decision::Block(_)));
+    }
+
+    #[test]
+    fn allows_relative_path_without_cwd() {
+        let j = json!({"tool_input": {"file_path": "src/main.rs"}}).to_string();
+        assert_eq!(decide(&j), Decision::Allow);
     }
 
     #[test]
