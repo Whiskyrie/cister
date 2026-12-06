@@ -24,3 +24,15 @@ fn new_outside_project_exits_1_with_hint() {
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("cister init"));
 }
+
+#[test]
+fn next_after_new_reports_stage_1_missing_brief() {
+    let tmp = tempfile::tempdir().unwrap();
+    assert!(cister(tmp.path(), &["init"]).status.success());
+    assert!(cister(tmp.path(), &["new", "add-login"]).status.success());
+    let out = cister(tmp.path(), &["next"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let s = String::from_utf8_lossy(&out.stdout);
+    assert!(s.contains("stage 1 of 6: explore"), "{s}");
+    assert!(s.contains("Missing: brief.md"), "{s}");
+}

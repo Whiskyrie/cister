@@ -22,6 +22,11 @@ enum Command {
         /// Change name (lowercase letters, digits and '-')
         name: String,
     },
+    /// Show the stage of a change and what to do now
+    Next {
+        /// Change name (optional when only one change is open)
+        name: Option<String>,
+    },
 }
 
 fn project_root() -> Result<PathBuf, String> {
@@ -40,6 +45,14 @@ fn run(cli: Cli) -> Result<(), String> {
             let root = project_root()?;
             let dir = cister::change::new_change(&root, &name).map_err(|e| e.to_string())?;
             println!("created {}", dir.display());
+        }
+        Command::Next { name } => {
+            let root = project_root()?;
+            let name =
+                cister::change::resolve(&root, name.as_deref()).map_err(|e| e.to_string())?;
+            let dir = root.join(cister::root::DIR).join("changes").join(&name);
+            let status = cister::stage::status(&dir).map_err(|e| e.to_string())?;
+            print!("{}", cister::next::render(&name, &status));
         }
     }
     Ok(())
