@@ -20,10 +20,19 @@ fn full_change_from_init_to_archive() {
     assert_eq!(st.stage, Stage::Explore);
     assert!(matches!(st.detail, Detail::Missing(_)));
 
+    let source_hook = serde_json::json!({
+        "tool_name": "Edit",
+        "tool_input": { "file_path": root.join("src/main.rs") },
+        "cwd": root,
+    })
+    .to_string();
+    assert!(matches!(decide(&source_hook), Decision::Block(_)));
+
     fs::write(dir.join("brief.md"), BRIEF).unwrap();
     let st = status(&dir).unwrap();
     assert_eq!(st.stage, Stage::Explore);
     assert!(matches!(st.detail, Detail::AwaitingApproval(_)));
+    assert!(matches!(decide(&source_hook), Decision::Block(_)));
     approve::approve(&dir, 1_000).unwrap();
     assert_eq!(status(&dir).unwrap().stage, Stage::Specify);
 
