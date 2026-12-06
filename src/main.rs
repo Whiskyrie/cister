@@ -1,4 +1,5 @@
 use clap::{Parser, Subcommand};
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -24,6 +25,11 @@ enum Command {
     },
     /// Show the stage of a change and what to do now
     Next {
+        /// Change name (optional when only one change is open)
+        name: Option<String>,
+    },
+    /// Approve brief.md or spec.md (humans only, needs a terminal)
+    Approve {
         /// Change name (optional when only one change is open)
         name: Option<String>,
     },
@@ -53,6 +59,21 @@ fn run(cli: Cli) -> Result<(), String> {
             let dir = root.join(cister::root::DIR).join("changes").join(&name);
             let status = cister::stage::status(&dir).map_err(|e| e.to_string())?;
             print!("{}", cister::next::render(&name, &status));
+        }
+        Command::Approve { name } => {
+            let root = project_root()?;
+            let name =
+                cister::change::resolve(&root, name.as_deref()).map_err(|e| e.to_string())?;
+            if !std::io::stdin().is_terminal() {
+                return Err("approve must be run by a human in a terminal".into());
+            }
+            let dir = root.join(cister::root::DIR).join("changes").join(&name);
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|e| e.to_string())?
+                .as_secs();
+            let file = cister::approve::approve(&dir, now).map_err(|e| e.to_string())?;
+            println!("approved {file}");
         }
     }
     Ok(())
