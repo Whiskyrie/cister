@@ -19,10 +19,27 @@ pub fn verify(root: &Path, change_dir: &Path, command: &[String], now: u64) -> R
         return Err(Error::msg("no command given to verify"));
     };
     let joined = command.join(" ");
-    let output = std::process::Command::new(program)
+    let child = std::process::Command::new(program)
         .args(args)
         .current_dir(root)
-        .output()
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| Error::msg(format!("cannot run `{joined}`: {e}")))?;
+
+    // Fail closed: drop the previous record before the command's result is known, so a failed
+    // write later can never leave an older passing record next to newer evidence.
+    let mut state = State::load(change_dir)?;
+    state.verification = None;
+    if let Err(e) = state.save(change_dir) {
+        let mut child = child;
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(e);
+    }
+    let output = child
+        .wait_with_output()
         .map_err(|e| Error::msg(format!("cannot run `{joined}`: {e}")))?;
     let code = output.status.code().unwrap_or(-1);
 
@@ -36,7 +53,6 @@ pub fn verify(root: &Path, change_dir: &Path, command: &[String], now: u64) -> R
     let path = change_dir.join("verify.md");
     std::fs::write(&path, md).map_err(|e| Error::at(&path, e))?;
 
-    let mut state = State::load(change_dir)?;
     state.verification = Some(Verification {
         command: joined,
         exit_code: code,
@@ -144,5 +160,45 @@ mod tests {
         assert!(md.contains("hello"), "{md}");
         assert!(md.contains("Command: `sh -c echo hello`"), "{md}");
         assert!(md.contains("Exit code: 0"), "{md}");
+    }
+
+    #[test]
+    fn failing_run_after_a_passing_one_records_the_failure() {
+        let d = tempdir().unwrap();
+        prepare(d.path(), "- [x] a\n");
+        assert_eq!(verify(d.path(), d.path(), &cmd(&["true"]), 5).unwrap(), 0);
+        let c = cmd(&["sh", "-c", "exit 3"]);
+        assert_eq!(verify(d.path(), d.path(), &c, 6).unwrap(), 3);
+        let v = State::load(d.path()).unwrap().verification.unwrap();
+        assert_eq!(v.exit_code, 3);
+        assert_eq!(status(d.path()).unwrap().stage, Stage::Verify);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_state_save_leaves_no_stale_passing_record() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempdir().unwrap();
+        prepare(d.path(), "- [x] a\n");
+        assert_eq!(verify(d.path(), d.path(), &cmd(&["true"]), 5).unwrap(), 0);
+        let before = fs::read_to_string(d.path().join("verify.md")).unwrap();
+        let state_path = d.path().join("state.toml");
+        fs::set_permissions(&state_path, fs::Permissions::from_mode(0o444)).unwrap();
+        let c = cmd(&["sh", "-c", "exit 3"]);
+        let result = verify(d.path(), d.path(), &c, 6);
+        fs::set_permissions(&state_path, fs::Permissions::from_mode(0o644)).unwrap();
+        if result.is_ok() {
+            // Running as a user who ignores permissions (root): nothing to test.
+            return;
+        }
+        assert_eq!(
+            fs::read_to_string(d.path().join("verify.md")).unwrap(),
+            before
+        );
+        let v = State::load(d.path()).unwrap().verification;
+        assert!(
+            v.as_ref().is_none_or(|v| v.exit_code == 0 && v.at == 5),
+            "{v:?}"
+        );
     }
 }
