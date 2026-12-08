@@ -41,7 +41,12 @@ pub fn decide(hook_json: &str) -> Decision {
 
 fn try_decide(hook_json: &str) -> Option<Decision> {
     let input: serde_json::Value = serde_json::from_str(hook_json).ok()?;
-    let file = input.get("tool_input")?.get("file_path")?.as_str()?;
+    // Claude Code sends `file_path`; Hermes `write_file` and `patch` send `path`.
+    let tool_input = input.get("tool_input")?;
+    let file = tool_input
+        .get("file_path")
+        .or_else(|| tool_input.get("path"))?
+        .as_str()?;
     let mut path = PathBuf::from(file);
     if path.is_relative() {
         path = Path::new(input.get("cwd")?.as_str()?).join(path);
@@ -102,6 +107,18 @@ mod tests {
     fn allows_input_without_file_path() {
         let j = json!({"tool_name": "Edit", "tool_input": {"command": "x"}}).to_string();
         assert_eq!(decide(&j), Decision::Allow);
+    }
+
+    #[test]
+    fn blocks_hermes_write_file_payload() {
+        let tmp = project_with_change();
+        let j = json!({
+            "tool_name": "write_file",
+            "tool_input": {"path": "src/main.rs"},
+            "cwd": tmp.path(),
+        })
+        .to_string();
+        assert!(matches!(decide(&j), Decision::Block(_)));
     }
 
     #[test]
@@ -199,6 +216,7 @@ mod tests {
             command: "true".to_string(),
             exit_code: 0,
             at: 1,
+            fingerprint: None,
         });
         state.save(&dir).unwrap();
         assert_eq!(status(&dir).unwrap().stage, Stage::Archive);

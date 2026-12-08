@@ -40,7 +40,7 @@ impl Harness {
     }
 }
 
-const HERMES_NOTE: &str = "Hermes: trust this repository so the skill loads (`hermes skills trust`); gates are advisory on Hermes";
+const HERMES_NOTE: &str = "Hermes: trust this repository so the skill loads (`hermes skills trust`); gates are advisory unless `cister guard` is a pre_tool_call hook in ~/.hermes/config.yaml (see README)";
 const GUARD_COMMAND: &str = "cister guard";
 
 /// Install the skill (and, for Claude, the guard hook); returns notes to print.
@@ -217,7 +217,7 @@ mod tests {
         let notes = install(tmp.path(), Harness::Hermes).unwrap();
         assert_eq!(
             notes,
-            ["Hermes: trust this repository so the skill loads (`hermes skills trust`); gates are advisory on Hermes"]
+            ["Hermes: trust this repository so the skill loads (`hermes skills trust`); gates are advisory unless `cister guard` is a pre_tool_call hook in ~/.hermes/config.yaml (see README)"]
         );
         let skill = fs::read_to_string(tmp.path().join(".hermes/skills/cister/SKILL.md")).unwrap();
         assert_eq!(skill, crate::flow::SKILL);

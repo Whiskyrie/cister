@@ -1,4 +1,4 @@
-//! Pure validity checks for the three change artifacts.
+//! Pure validity checks for the change artifacts.
 //! Each `check_*` returns readable reasons; an empty list means valid.
 
 /// Lines with trailing whitespace and `\r` removed, each tagged with
@@ -29,26 +29,42 @@ fn section_name(line: &str, prefix: &str) -> bool {
         .is_some_and(|rest| !rest.trim().is_empty())
 }
 
-pub fn check_brief(text: &str) -> Vec<String> {
+/// Text of the `heading` section (up to the next level 1 or 2 heading); `None` when absent.
+pub fn section(text: &str, heading: &str) -> Option<String> {
     let lines = lines_with_fence(text);
+    let start = lines
+        .iter()
+        .position(|&(l, fenced)| !fenced && l == heading)?;
+    let body: Vec<&str> = lines[start + 1..]
+        .iter()
+        .take_while(|&&(l, fenced)| !ends_section(l, fenced))
+        .map(|&(l, _)| l)
+        .collect();
+    Some(body.join("\n"))
+}
+
+/// Reasons for each heading that is missing or has an empty section.
+fn check_sections(text: &str, headings: &[&str]) -> Vec<String> {
     let mut reasons = Vec::new();
-    for heading in ["## What", "## Why", "## Approach"] {
-        let Some(start) = lines
-            .iter()
-            .position(|&(l, fenced)| !fenced && l == heading)
-        else {
-            reasons.push(format!("missing section \"{heading}\""));
-            continue;
-        };
-        let filled = lines[start + 1..]
-            .iter()
-            .take_while(|&&(l, fenced)| !ends_section(l, fenced))
-            .any(|&(l, _)| !l.trim().is_empty());
-        if !filled {
-            reasons.push(format!("section \"{heading}\" is empty"));
+    for &heading in headings {
+        match section(text, heading) {
+            None => reasons.push(format!("missing section \"{heading}\"")),
+            Some(body) if body.trim().is_empty() => {
+                reasons.push(format!("section \"{heading}\" is empty"))
+            }
+            Some(_) => {}
         }
     }
     reasons
+}
+
+pub fn check_brief(text: &str) -> Vec<String> {
+    check_sections(text, &["## What", "## Why", "## Approach"])
+}
+
+/// The After Action Review written at stage 6.
+pub fn check_aar(text: &str) -> Vec<String> {
+    check_sections(text, &["## Expected", "## Actual", "## Why", "## Next"])
 }
 
 pub fn check_spec(text: &str) -> Vec<String> {
@@ -172,6 +188,23 @@ mod tests {
         assert!(!check_spec(t).is_empty());
         let ok = "## Requirement: A\n#42 note\n### Scenario: s\n";
         assert!(check_spec(ok).is_empty());
+    }
+
+    #[test]
+    fn aar_needs_four_filled_sections() {
+        let ok = "## Expected\na\n## Actual\nb\n## Why\nc\n## Next\nd\n";
+        assert!(check_aar(ok).is_empty());
+        let r = check_aar("## Expected\na\n## Actual\nb\n## Next\n\n");
+        assert_eq!(r.len(), 2, "{r:?}");
+        assert!(r.iter().any(|s| s.contains("## Why")));
+        assert!(r.iter().any(|s| s.contains("## Next")));
+    }
+
+    #[test]
+    fn section_returns_the_body_up_to_the_next_heading() {
+        let t = "## Next\n- a\n### sub\n- b\n## Other\nx\n";
+        assert_eq!(section(t, "## Next").unwrap(), "- a\n### sub\n- b");
+        assert_eq!(section(t, "## Missing"), None);
     }
 
     #[test]

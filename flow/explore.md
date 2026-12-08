@@ -1,6 +1,6 @@
 Stage 1, explore. Understand the change with the human before touching any code.
 
-1. Talk with the human. Find out what they want and, above all, why. Ask until both are clear.
+1. If `cister/lessons.md` exists, read it first. Then talk with the human. Find out what they want and, above all, why. Ask until both are clear.
 2. Write `cister/changes/<name>/brief.md`, using this skeleton:
 
 ```

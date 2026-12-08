@@ -1,9 +1,108 @@
 //! `cister verify`: runs the project's test command and records the evidence.
 
+use crate::root::DIR;
 use crate::stage::{status, Stage};
 use crate::state::{State, Verification};
 use crate::{Error, Result};
+use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::Path;
+use std::process::{Command, Stdio};
+
+/// Runs git in `root` and returns its stdout split on NUL; `None` when git fails.
+fn git(root: &Path, args: &[&str]) -> Option<Vec<String>> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    out.status.success().then(|| {
+        String::from_utf8_lossy(&out.stdout)
+            .split('\0')
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect()
+    })
+}
+
+/// SHA-256 over (path, blob id) of every tracked or untracked, not ignored, file under `root`
+/// outside `cister/`, as it is on disk. Same content gives the same value before and after a
+/// commit. `None` outside a git repository or when git fails.
+pub fn fingerprint(root: &Path) -> Option<String> {
+    let exclude = format!(":(exclude){DIR}");
+    let mut files = BTreeMap::new();
+    for entry in git(root, &["ls-files", "-s", "-z", "--", ".", &exclude])? {
+        let (meta, path) = entry.split_once('\t')?;
+        files.insert(path.to_string(), meta.split(' ').nth(1)?.to_string());
+    }
+    let changed = git(
+        root,
+        &[
+            "ls-files",
+            "-m",
+            "-o",
+            "-d",
+            "--exclude-standard",
+            "-z",
+            "--",
+            ".",
+            &exclude,
+        ],
+    )?;
+    let mut to_hash = Vec::new();
+    for path in changed {
+        let full = root.join(&path);
+        if full.is_file() {
+            to_hash.push(path);
+        } else if !full.exists() {
+            files.remove(&path);
+        } // a directory here is a submodule: keep the recorded commit id
+    }
+    to_hash.sort();
+    to_hash.dedup();
+    if !to_hash.is_empty() {
+        // shortcut: paths with a newline cannot go through --stdin-paths; such a repo gets no
+        // fingerprint (`None`), which a recorded one treats as stale.
+        if to_hash.iter().any(|p| p.contains('\n')) {
+            return None;
+        }
+        let mut child = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(["hash-object", "--stdin-paths"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let mut input = to_hash.join("\n");
+        input.push('\n');
+        // Write from a thread: with many paths git fills stdout before stdin is done.
+        let mut stdin = child.stdin.take()?;
+        let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
+        let out = child.wait_with_output().ok()?;
+        writer.join().ok()?.ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let ids: Vec<String> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect();
+        if ids.len() != to_hash.len() {
+            return None;
+        }
+        files.extend(to_hash.into_iter().zip(ids));
+    }
+    let mut text = String::new();
+    for (path, id) in &files {
+        text.push_str(&format!("{path}\0{id}\n"));
+    }
+    Some(crate::state::sha256_hex(text.as_bytes()))
+}
 
 /// Runs `command` in `root`, writes verify.md and the `[verification]` record, and
 /// returns the command's exit code (-1 when it was killed by a signal).
@@ -57,6 +156,7 @@ pub fn verify(root: &Path, change_dir: &Path, command: &[String], now: u64) -> R
         command: joined,
         exit_code: code,
         at: now,
+        fingerprint: fingerprint(root),
     });
     state.save(change_dir)?;
     Ok(code)

@@ -305,7 +305,19 @@ fn archive_exits_0_on_a_prepared_change() {
     prepare_for_verify(&change);
     cister::verify::verify(&root, &change, &["true".to_string()], 2).unwrap();
     let out = cister(&root, &["archive"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("aar.md"),
+        "{out:?}"
+    );
+    std::fs::write(
+        change.join("aar.md"),
+        "## Expected\na\n## Actual\nb\n## Why\nc\n## Next\nd\n",
+    )
+    .unwrap();
+    let out = cister(&root, &["archive"]);
     assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(root.join("cister/lessons.md").is_file());
     assert!(root.join("cister/specs/add-login.md").is_file());
     assert!(!change.exists());
 }

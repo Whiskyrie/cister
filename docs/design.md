@@ -59,8 +59,8 @@ development workflow around coding agents, in a tool other people can run.
 | 2 | specify | `spec.md` | the file is valid **and approved** |
 | 3 | plan | `tasks.md` | at least one checkbox task exists |
 | 4 | implement | code and tests | every task is checked |
-| 5 | verify | `verify.md` | `cister verify` recorded output with exit code 0 |
-| 6 | archive | spec in `specs/` | `cister archive` moved the change |
+| 5 | verify | `verify.md` | `cister verify` recorded output with exit code 0, and the code has not changed since (git only) |
+| 6 | archive | `aar.md` | the After Action Review is valid and `cister archive` moved the change |
 
 **The current stage is derived from the files, not stored.** `state.toml`
 keeps only what cannot be derived: approvals and the verification record. Less
@@ -71,6 +71,9 @@ Minimum validity of each artifact:
 - `brief.md`: sections `What`, `Why` and `Approach` present and not empty.
 - `spec.md`: at least one `## Requirement:` with at least one `### Scenario:`.
 - `tasks.md`: `- [ ]` / `- [x]` lines.
+- `aar.md`: sections `Expected`, `Actual`, `Why` and `Next` present and not
+  empty. No approval. On archive, `Next` is appended to `cister/lessons.md`,
+  and the explore text tells the agent to read that file first.
 
 "Test first" in every task is required by the instruction text of the `plan`
 stage. The CLI cannot validate that and does not pretend to.
@@ -79,6 +82,7 @@ stage. The CLI cannot validate that and does not pretend to.
 
 ```
 cister/
+  lessons.md                the `## Next` of every archived AAR
   specs/
     add-login.md            spec left by the archived change
   changes/
@@ -88,6 +92,7 @@ cister/
       spec.md
       tasks.md
       verify.md
+      aar.md
     archive/
       2026-12-06-add-login/
 ```
@@ -103,7 +108,7 @@ cister/
 | `cister next [name]` | shows the stage, what is missing, what blocks it and the stage's instructions | 0 |
 | `cister approve [name]` | approves the current stage's artifact (`brief.md` and `spec.md` only); in a terminal with several open changes, lists those waiting, shows the file and asks to confirm | 0, or 1 if refused |
 | `cister verify [name] [-- <command>]` | runs the test command and records its output and exit code in `verify.md`; with no command, runs `test_command` from `cister/config.toml` | the command's |
-| `cister archive [name]` | moves the change to `archive/` and copies `spec.md` to `specs/<name>.md` | 0, or 1 if the stage is not 6 |
+| `cister archive [name]` | moves the change to `archive/`, copies `spec.md` to `specs/<name>.md` and appends the AAR's `## Next` to `lessons.md` | 0, or 1 if the stage is not 6 or `aar.md` is not valid |
 | `cister validate` | checks open and archived changes (see "What `cister validate` fails") | 0 clean, 1 with problems |
 | `cister list` | open changes with their stage, then archived changes | 0 |
 | `cister guard` | entry point for the harness hook (hidden from `--help`) | 0 allows, 2 blocks |
@@ -132,8 +137,8 @@ actually holds:
 |-------|-------------|--------------------|
 | Stage derivation | always | `next`, `approve` and `archive` never skip a stage |
 | `cister validate` in CI | any harness | nothing was archived without passing the gates, and no later-stage artifact exists before the earlier stage ended. **It does not detect code written before the spec was approved** |
-| `cister guard` hook | Claude Code | blocks file edits outside `cister/` while a change is open and none is in `implement`, `verify` or `archive` |
-| Skill text | Hermes (first version) | instruction only; the agent can ignore it |
+| `cister guard` hook | Claude Code; Hermes once the user adds it to `~/.hermes/config.yaml` | blocks file edits outside `cister/` while a change is open and none is in `implement`, `verify` or `archive` |
+| Skill text | Hermes without the hook | instruction only; the agent can ignore it |
 
 ### What `cister validate` fails
 
@@ -141,7 +146,8 @@ In open changes:
 
 - an artifact that exists but is invalid (see "Minimum validity");
 - a later-stage artifact present before the earlier stage ended, for example
-  `spec.md` while `brief.md` has no valid approval.
+  `spec.md` while `brief.md` has no valid approval, or `aar.md` before a
+  passing verification.
 
 In archived changes:
 
@@ -157,7 +163,8 @@ not go red during normal work.
 - **Project root:** the nearest ancestor that contains `cister/changes/`. Commands
   start from the current directory; `guard` starts from the **target file**,
   because the agent's current directory may not be the project root.
-- It reads the hook's JSON from standard input and takes the target file path.
+- It reads the hook's JSON from standard input and takes the target file path
+  from `tool_input.file_path` (Claude Code) or `tool_input.path` (Hermes).
 - It **allows** the edit if the target is outside the project root (agent
   memory, temporary files), if it is inside `cister/`, or if no change is
   open. The flow does not force anyone to use it to fix a typo.
@@ -183,9 +190,11 @@ not go red during normal work.
 - An agent with shell access can edit `state.toml` by hand, write a file
   through the shell to get around the hook, or write a fake `verify.md`. None
   of this is prevented, and CI cannot tell a human from an agent.
-- A verification that passed does not drop when the code changes afterwards.
-  Running `cister verify` again before archiving is the responsibility of
-  whoever archives.
+- Outside a git repository, a verification that passed does not drop when the
+  code changes afterwards. Running `cister verify` again before archiving is
+  the responsibility of whoever archives.
+- Files written through the shell, and Hermes V4A patches, are not checked by
+  the guard.
 - The agent runs `cister approve` itself once the human agrees in the
   conversation. Nothing technical stops it from approving without asking;
   only the skill and stage texts ask it to wait for the human.
@@ -214,7 +223,7 @@ files the harness needs, and whether it can enforce `guard`.
 | Harness | Skill | Extra | Enforces `guard` |
 |---------|-------|-------|------------------|
 | Claude Code | `.claude/skills/cister/SKILL.md` | a `PreToolUse` entry (file edit → `cister guard`) merged into `.claude/settings.json` without removing what is already there | yes |
-| Hermes | `.hermes/skills/cister/SKILL.md` | none; `init` says the repository must be trusted with `hermes skills trust` | not in the first version (Hermes hooks live in the user's global configuration) |
+| Hermes | `.hermes/skills/cister/SKILL.md` | none; `init` says the repository must be trusted and points to the hook block in the README | yes, once the user adds `cister guard` as a `pre_tool_call` shell hook (matcher `write_file|patch`) to `~/.hermes/config.yaml`; `init` does not write files outside the repository |
 
 The Claude Code hook contract, checked against
 `https://code.claude.com/docs/en/hooks`:
@@ -256,13 +265,19 @@ they go into the README. Until then they rest on the documentation alone.
 - **No spec merging:** `archive` copies the whole `spec.md` to
   `specs/<name>.md`. Changing an existing spec comes later.
 - **The agent approves after the human agrees** (changed from "approve requires a terminal" in change agent-approve).
-- **The verification is not bound to the code.** Binding it would mean
-  depending on git and a hash of the tree, so it stays a stated limit.
+- **The verification is bound to the code in git** (changed in change aar).
+  `verify` records a hash of (path, blob id) for every tracked or untracked,
+  not ignored, file outside `cister/`, taken from `git ls-files` and
+  `git hash-object`, so a commit of the same content keeps it. Outside git
+  nothing is recorded.
+- **After Action Review at stage 6** (change aar), inside the archive stage so
+  the flow keeps six stages. Archived changes from before it need no `aar.md`.
 - **Name and logo:** `cister`, free on crates.io when checked on 2026-12-06.
   The logo is a seal with the number 1098 in Cistercian numerals, the year
   Cîteaux Abbey was founded. The files and the usage guide are in
   `assets/logo/`.
-- **No hook on Hermes** in the first version.
+- **Hermes hook documented, not installed** (change aar): Hermes shell hooks
+  live only in `~/.hermes/config.yaml`, so the README shows the block to add.
 - **MIT licence.** The instruction texts are written from scratch. OpenSpec
   and superpowers (both MIT) are credited in the README as inspiration.
 

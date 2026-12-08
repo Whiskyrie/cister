@@ -1,6 +1,6 @@
 //! `cister validate`: the CI check. Fails when a change skipped a gate.
 
-use crate::artifact::{check_brief, check_spec, check_tasks, task_counts};
+use crate::artifact::{check_aar, check_brief, check_spec, check_tasks, task_counts};
 use crate::change::open_changes;
 use crate::root::DIR;
 use crate::stage::{status, Stage};
@@ -44,13 +44,19 @@ fn check_open(dir: &Path, name: &str, problems: &mut Vec<String>) {
     };
     // verify.md only exists because `cister verify` ran at stage verify or later, so a recorded
     // verification keeps it legitimate even when tasks were reopened afterwards.
-    let verified = State::load(dir).is_ok_and(|s| s.verification.is_some());
+    let state = State::load(dir).ok();
+    let verified = state.as_ref().is_some_and(|s| s.verification.is_some());
+    let passed = state
+        .as_ref()
+        .and_then(|s| s.verification.as_ref())
+        .is_some_and(|v| v.exit_code == 0);
     type Check = fn(&str) -> Vec<String>;
-    let files: [(&str, Option<Check>, bool); 4] = [
+    let files: [(&str, Option<Check>, bool); 5] = [
         ("brief.md", Some(check_brief), false),
         ("spec.md", Some(check_spec), stage < Stage::Specify),
         ("tasks.md", Some(check_tasks), stage < Stage::Plan),
         ("verify.md", None, stage < Stage::Verify && !verified),
+        ("aar.md", Some(check_aar), stage < Stage::Archive && !passed),
     ];
     for (file, check, ahead) in files {
         let path = dir.join(file);
@@ -158,6 +164,7 @@ mod tests {
             command: "true".into(),
             exit_code,
             at: 2,
+            fingerprint: None,
         });
         state.save(dir).unwrap();
     }
@@ -292,6 +299,64 @@ mod tests {
         let problems = validate(d.path()).unwrap();
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].contains("verify.md exists before implement"));
+    }
+
+    #[test]
+    fn open_change_with_aar_before_verify_fails() {
+        let d = project();
+        let dir = change_dir(d.path(), "add-login");
+        fs::write(dir.join("brief.md"), BRIEF).unwrap();
+        fs::write(dir.join("spec.md"), SPEC).unwrap();
+        fs::write(dir.join("tasks.md"), "- [ ] a\n").unwrap();
+        approve(&dir, "brief", "brief.md");
+        approve(&dir, "spec", "spec.md");
+        fs::write(dir.join("aar.md"), "## Expected\na\n").unwrap();
+        let problems = validate(d.path()).unwrap();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains("aar.md exists before implement"),
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn open_change_with_aar_before_a_passing_verify_fails() {
+        let d = project();
+        let dir = change_dir(d.path(), "add-login");
+        fs::write(dir.join("brief.md"), BRIEF).unwrap();
+        fs::write(dir.join("spec.md"), SPEC).unwrap();
+        fs::write(dir.join("tasks.md"), "- [x] a\n").unwrap();
+        approve(&dir, "brief", "brief.md");
+        approve(&dir, "spec", "spec.md");
+        fs::write(dir.join("aar.md"), "## Expected\na\n").unwrap();
+        let problems = validate(d.path()).unwrap();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains("aar.md exists before verify"),
+            "{problems:?}"
+        );
+        crate::verify::verify(d.path(), &dir, &["false".to_string()], 3).unwrap();
+        let problems = validate(d.path()).unwrap();
+        assert!(
+            problems[0].contains("aar.md exists before verify"),
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn open_change_with_invalid_aar_fails() {
+        let d = project();
+        let dir = change_dir(d.path(), "add-login");
+        fs::write(dir.join("brief.md"), BRIEF).unwrap();
+        fs::write(dir.join("spec.md"), SPEC).unwrap();
+        fs::write(dir.join("tasks.md"), "- [x] a\n").unwrap();
+        approve(&dir, "brief", "brief.md");
+        approve(&dir, "spec", "spec.md");
+        crate::verify::verify(d.path(), &dir, &["true".to_string()], 3).unwrap();
+        fs::write(dir.join("aar.md"), "## Expected\na\n").unwrap();
+        let problems = validate(d.path()).unwrap();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("aar.md is invalid"), "{problems:?}");
     }
 
     #[test]

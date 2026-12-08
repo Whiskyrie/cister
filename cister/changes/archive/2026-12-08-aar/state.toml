@@ -1,0 +1,13 @@
+[approvals.brief]
+sha256 = "9c9c3023499fc8554144a40a1a2bfd0ed1253460e2346f40052f2b57f27fe74a"
+at = 1796715760
+
+[approvals.spec]
+sha256 = "8264a91d3cd5865a0d7dfd82c5b4a4aa120f150eb9ad5fdb66ddd4128a050752"
+at = 1796715809
+
+[verification]
+command = "sh -c cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test"
+exit_code = 0
+at = 1796716203
+fingerprint = "48861d63d9310feb4fc50ed6ab0b1a5562f5184eee57afddfbeb41357d16633f"

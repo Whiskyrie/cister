@@ -30,6 +30,9 @@ pub struct Verification {
     pub exit_code: i32,
     /// Unix seconds.
     pub at: u64,
+    /// `verify::fingerprint` of the project when the command finished; absent outside git.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
 }
 
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -78,6 +81,7 @@ mod tests {
             command: "cargo test".into(),
             exit_code: 0,
             at: 1796515200,
+            fingerprint: None,
         });
         s.save(dir.path()).unwrap();
         assert_eq!(State::load(dir.path()).unwrap(), s);

@@ -1,7 +1,8 @@
 //! Derives the current stage of a change from the files in its folder.
 
-use crate::artifact::{check_brief, check_spec, check_tasks, task_counts};
+use crate::artifact::{check_aar, check_brief, check_spec, check_tasks, task_counts};
 use crate::state::{sha256_hex, State};
+use crate::verify::fingerprint;
 use crate::{Error, Result};
 use std::io::ErrorKind;
 use std::path::Path;
@@ -39,8 +40,13 @@ pub enum Detail {
     Missing(&'static str),
     Invalid(&'static str, Vec<String>),
     AwaitingApproval(&'static str),
-    Tasks { done: usize, total: usize },
+    Tasks {
+        done: usize,
+        total: usize,
+    },
     NeedsVerify,
+    /// A passing verification whose fingerprint no longer matches the project.
+    Stale,
     Ready,
 }
 
@@ -114,16 +120,30 @@ pub fn status(change_dir: &Path) -> Result<Status> {
             },
         );
     }
-    let verified = state
-        .verification
-        .as_ref()
-        .is_some_and(|v| v.exit_code == 0)
-        && read(change_dir, "verify.md")?.is_some();
-    if verified {
-        done(Stage::Archive, Detail::Ready)
-    } else {
-        done(Stage::Verify, Detail::NeedsVerify)
+    let Some(v) = state.verification.as_ref().filter(|v| v.exit_code == 0) else {
+        return done(Stage::Verify, Detail::NeedsVerify);
+    };
+    if read(change_dir, "verify.md")?.is_none() {
+        return done(Stage::Verify, Detail::NeedsVerify);
     }
+    if let Some(recorded) = &v.fingerprint {
+        // An open change lives at <root>/cister/changes/<name>.
+        let root = change_dir
+            .parent()
+            .and_then(Path::parent)
+            .and_then(Path::parent);
+        if root.and_then(fingerprint).as_ref() != Some(recorded) {
+            return done(Stage::Verify, Detail::Stale);
+        }
+    }
+    let Some(aar) = read(change_dir, "aar.md")? else {
+        return done(Stage::Archive, Detail::Missing("aar.md"));
+    };
+    let reasons = check_aar(&String::from_utf8_lossy(&aar));
+    if !reasons.is_empty() {
+        return done(Stage::Archive, Detail::Invalid("aar.md", reasons));
+    }
+    done(Stage::Archive, Detail::Ready)
 }
 
 #[cfg(test)]
@@ -136,6 +156,7 @@ mod tests {
 
     const BRIEF: &str = "## What\nx\n## Why\ny\n## Approach\nz\n";
     const SPEC: &str = "## Requirement: A\n### Scenario: s\n";
+    const AAR: &str = "## Expected\na\n## Actual\nb\n## Why\nc\n## Next\nd\n";
 
     fn write(dir: &Path, name: &str, text: &str) {
         fs::write(dir.join(name), text).unwrap();
@@ -256,6 +277,7 @@ mod tests {
             command: "c".into(),
             exit_code: 1,
             at: 1,
+            fingerprint: None,
         });
         state.save(d.path()).unwrap();
         write(d.path(), "verify.md", "report");
@@ -266,8 +288,7 @@ mod tests {
         check(&d, Stage::Verify, Detail::NeedsVerify);
     }
 
-    #[test]
-    fn row11_ready() {
+    fn verified() -> TempDir {
         let d = with_spec();
         write(d.path(), "tasks.md", "- [x] a\n");
         let mut state = State::load(d.path()).unwrap();
@@ -275,10 +296,41 @@ mod tests {
             command: "c".into(),
             exit_code: 0,
             at: 1,
+            fingerprint: None,
         });
         state.save(d.path()).unwrap();
         write(d.path(), "verify.md", "report");
+        d
+    }
+
+    #[test]
+    fn row11_aar_missing() {
+        check(&verified(), Stage::Archive, Detail::Missing("aar.md"));
+    }
+
+    #[test]
+    fn row12_aar_invalid() {
+        let d = verified();
+        write(d.path(), "aar.md", "## Expected\na\n");
+        let s = status(d.path()).unwrap();
+        assert_eq!(s.stage, Stage::Archive);
+        assert!(matches!(s.detail, Detail::Invalid("aar.md", ref r) if r.len() == 3));
+    }
+
+    #[test]
+    fn row13_ready() {
+        let d = verified();
+        write(d.path(), "aar.md", AAR);
         check(&d, Stage::Archive, Detail::Ready);
+    }
+
+    #[test]
+    fn recorded_fingerprint_without_a_project_root_is_stale() {
+        let d = verified();
+        let mut state = State::load(d.path()).unwrap();
+        state.verification.as_mut().unwrap().fingerprint = Some("x".into());
+        state.save(d.path()).unwrap();
+        check(&d, Stage::Verify, Detail::Stale);
     }
 
     #[test]

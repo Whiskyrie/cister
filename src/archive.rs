@@ -1,7 +1,8 @@
 //! `cister archive`: keeps the spec in `cister/specs/` and moves the change into a dated archive.
 
+use crate::artifact::section;
 use crate::root::DIR;
-use crate::stage::{status, Stage};
+use crate::stage::{status, Detail, Stage};
 use crate::{Error, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -32,6 +33,17 @@ pub fn archive(root: &Path, name: &str, now: u64) -> Result<PathBuf> {
             st.stage.id()
         )));
     }
+    match st.detail {
+        Detail::Ready => {}
+        Detail::Missing(f) => return Err(Error::msg(format!("cannot archive: {f} is missing"))),
+        Detail::Invalid(f, reasons) => {
+            return Err(Error::msg(format!(
+                "cannot archive: {f} is invalid: {}",
+                reasons.join("; ")
+            )))
+        }
+        _ => return Err(Error::msg("cannot archive yet; run `cister next`")),
+    }
     let (y, m, d) = ymd_utc(now);
     let archive_dir = base.join("changes").join("archive");
     let dest = archive_dir.join(format!("{y:04}-{m:02}-{d:02}-{name}"));
@@ -43,8 +55,35 @@ pub fn archive(root: &Path, name: &str, now: u64) -> Result<PathBuf> {
     fs::create_dir_all(&specs_dir).map_err(|e| Error::at(&specs_dir, e))?;
     let spec_dest = specs_dir.join(format!("{name}.md"));
     fs::copy(change_dir.join("spec.md"), &spec_dest).map_err(|e| Error::at(&spec_dest, e))?;
+    append_lesson(&base, name, (y, m, d), &change_dir)?;
     fs::rename(&change_dir, &dest).map_err(|e| Error::at(&dest, e))?;
     Ok(dest)
+}
+
+/// Appends the `## Next` section of the change's `aar.md` to `cister/lessons.md`.
+fn append_lesson(
+    base: &Path,
+    name: &str,
+    (y, m, d): (i32, u32, u32),
+    change_dir: &Path,
+) -> Result<()> {
+    let aar_path = change_dir.join("aar.md");
+    let aar = fs::read_to_string(&aar_path).map_err(|e| Error::at(&aar_path, e))?;
+    let next = section(&aar, "## Next").unwrap_or_default();
+    let path = base.join("lessons.md");
+    let mut text = match fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "# Lessons\n".to_string(),
+        Err(e) => return Err(Error::at(&path, e)),
+    };
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(&format!(
+        "\n## {name} ({y:04}-{m:02}-{d:02})\n\n{}\n",
+        next.trim()
+    ));
+    fs::write(&path, text).map_err(|e| Error::at(&path, e))
 }
 
 #[cfg(test)]
@@ -58,6 +97,7 @@ mod tests {
 
     const BRIEF: &str = "## What\nx\n## Why\ny\n## Approach\nz\n";
     const SPEC: &str = "## Requirement: A\n### Scenario: s\n";
+    const AAR: &str = "## Expected\na\n## Actual\nb\n## Why\nc\n## Next\n- run verify last\n";
     const NOW: u64 = 1_796_515_200;
 
     /// Builds `cister/changes/<name>` at stage Archive (or Implement when `done` is false).
@@ -72,6 +112,7 @@ mod tests {
         )
         .unwrap();
         fs::write(dir.join("verify.md"), "# Verification\n").unwrap();
+        fs::write(dir.join("aar.md"), AAR).unwrap();
         let mut state = State::default();
         for (key, text) in [("brief", BRIEF), ("spec", SPEC)] {
             state.approvals.insert(
@@ -86,6 +127,7 @@ mod tests {
             command: "true".into(),
             exit_code: 0,
             at: 2,
+            fingerprint: None,
         });
         state.save(&dir).unwrap();
     }
@@ -114,6 +156,42 @@ mod tests {
         assert!(dest.join("verify.md").exists());
         let spec = fs::read_to_string(d.path().join(DIR).join("specs/add-login.md")).unwrap();
         assert_eq!(spec, SPEC);
+        assert!(dest.join("aar.md").exists());
+        let lessons = fs::read_to_string(d.path().join(DIR).join("lessons.md")).unwrap();
+        assert_eq!(
+            lessons,
+            "# Lessons\n\n## add-login (2026-12-06)\n\n- run verify last\n"
+        );
+    }
+
+    #[test]
+    fn lessons_accumulate() {
+        let d = tempdir().unwrap();
+        let lessons = d.path().join(DIR).join("lessons.md");
+        make_change(d.path(), "a", true);
+        fs::write(&lessons, "# Lessons\n\nold entry").unwrap();
+        archive(d.path(), "a", NOW).unwrap();
+        let text = fs::read_to_string(&lessons).unwrap();
+        assert!(
+            text.starts_with("# Lessons\n\nold entry\n\n## a (2026-12-06)\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn archive_without_valid_aar_errors_and_moves_nothing() {
+        let d = tempdir().unwrap();
+        make_change(d.path(), "add-login", true);
+        let aar = d.path().join(DIR).join("changes/add-login/aar.md");
+        fs::write(&aar, "## Expected\na\n").unwrap();
+        let err = archive(d.path(), "add-login", NOW).unwrap_err();
+        assert!(err.to_string().contains("aar.md is invalid"), "{err}");
+        fs::remove_file(&aar).unwrap();
+        let err = archive(d.path(), "add-login", NOW).unwrap_err();
+        assert!(err.to_string().contains("aar.md is missing"), "{err}");
+        assert!(d.path().join(DIR).join("changes/add-login").exists());
+        assert!(!d.path().join(DIR).join("specs/add-login.md").exists());
+        assert!(!d.path().join(DIR).join("lessons.md").exists());
     }
 
     #[test]

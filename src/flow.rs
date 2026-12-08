@@ -45,7 +45,7 @@ pub static STAGES: [StageDef; 6] = [
     },
     StageDef {
         stage: Stage::Archive,
-        artifact: None,
+        artifact: Some("aar.md"),
         needs_approval: false,
         instructions: include_str!("../flow/archive.md"),
     },
@@ -88,7 +88,7 @@ mod tests {
                 Some("tasks.md"),
                 None,
                 Some("verify.md"),
-                None
+                Some("aar.md")
             ]
         );
     }
@@ -102,6 +102,10 @@ mod tests {
         assert!(text(Stage::Specify).contains("## Requirement:"));
         assert!(text(Stage::Specify).contains("### Scenario:"));
         assert!(text(Stage::Plan).contains("- [ ]"));
+        for h in ["## Expected", "## Actual", "## Why", "## Next"] {
+            assert!(text(Stage::Archive).contains(h), "{h}");
+        }
+        assert!(text(Stage::Explore).contains("cister/lessons.md"));
     }
 
     #[test]

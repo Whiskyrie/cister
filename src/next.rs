@@ -13,6 +13,9 @@ pub fn render(name: &str, status: &Status) -> String {
         ),
         Detail::Tasks { done, total } => format!("Tasks: {done}/{total} done"),
         Detail::NeedsVerify => "Run: cister verify -- <your test command> (or `cister verify` with test_command in cister/config.toml)".to_string(),
+        Detail::Stale => {
+            "Stale: code changed since the last verify; run it again".to_string()
+        }
         Detail::Ready => "Ready: run `cister archive`".to_string(),
     };
     format!(
@@ -74,6 +77,10 @@ mod tests {
         assert_eq!(
             line2(Detail::NeedsVerify),
             "Run: cister verify -- <your test command> (or `cister verify` with test_command in cister/config.toml)"
+        );
+        assert_eq!(
+            line2(Detail::Stale),
+            "Stale: code changed since the last verify; run it again"
         );
         assert_eq!(line2(Detail::Ready), "Ready: run `cister archive`");
     }
