@@ -92,6 +92,7 @@ A CLI cannot stop an agent that never calls it. This is where each gate actually
 
 ## Harnesses
 
+- **Any MCP client**: [cister-mcp](https://github.com/Whiskyrie/cister-mcp) exposes the flow as MCP tools (`cister_next`, `cister_approve`, `cister_verify` and the rest), so an agent without a shell or a skill file can follow the same stages. It has no guard: edits outside `cister/` are not blocked unless the client also runs `cister guard` as a hook.
 - **Claude Code**: `init` writes `.claude/skills/cister/SKILL.md` and merges a `PreToolUse` hook (`Edit|Write` runs `cister guard`) into `.claude/settings.json` without removing what is already there. The guard is enforced.
 - **Hermes**: `init` writes `.hermes/skills/cister/SKILL.md`, and the repository must be trusted with `hermes skills trust` for the skill to load. Hermes reads shell hooks only from the user's `~/.hermes/config.yaml`, so `init` does not write one. To enforce the guard, add:
 
